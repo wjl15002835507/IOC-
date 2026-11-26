@@ -51,6 +51,7 @@ button { letter-spacing: 0; }
 .mobile-date-filter-heading .mobile-dialog-presets { justify-content: flex-end; }
 .mobile-dialog-date-range { display: grid; grid-template-columns: minmax(0,1fr) 14px minmax(0,1fr); align-items: center; gap: 5px; }
 .mobile-date-filter .mobile-dialog-date-range input { width: 100%; min-width: 0; height: 38px; padding: 0 6px; border: 1px solid #cfd7d5; border-radius: 4px; color: #3e4b50; background: #f8f9f9; font-size: 11px; }
+.mobile-date-filter .mobile-dialog-date-range input:disabled { border-color: #e5e5e5; color: #a4a4a4; background: #f1f1f1; }
 .mobile-dialog-date-range b { color: #879093; font-size: 12px; font-weight: 400; text-align: center; }
 .mobile-filter-dialog-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; padding: 3px 24px 19px; }
 .mobile-filter-dialog-actions button { display: inline-flex; min-height: 45px; align-items: center; justify-content: center; gap: 7px; border: 1px solid #aab3b0; border-radius: 4px; color: #4e595c; background: #fff; font-size: 13px; font-weight: 600; }
@@ -58,13 +59,12 @@ button { letter-spacing: 0; }
 .mobile-data-note { display: none; }
 .mobile-supplier-list { display: grid; gap: 8px; margin: 0; padding: 5px; border: 5px solid #0bb78f; border-radius: 0; background: #fff; }
 .mobile-supplier-card { overflow: hidden; border: 1px solid #d8e2de; border-radius: 3px; background: #fff; }
-.mobile-supplier-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 9px 9px 7px; background: #f1fcf8; }
-.mobile-supplier-head h2 { margin: 0; color: #35464b; font-size: 13px; line-height: 1.45; font-weight: 600; }
-.mobile-supplier-head div > span { display: block; margin-top: 3px; color: #899599; font-size: 10px; }
-.mobile-status { flex: 0 0 auto; padding: 4px 6px; border-radius: 2px; color: #078b6e; background: #e9f7f2; font-size: 9px; }
-.mobile-intro-date { display: flex; align-items: center; gap: 7px; padding: 6px 9px; border-top: 1px solid #edf1f0; border-bottom: 1px solid #edf1f0; color: #7d898c; font-size: 10px; }
-.mobile-intro-date b { color: #526368; font-size: 10px; font-weight: 500; }
-.mobile-intro-date i { padding: 2px 4px; color: #a17b3e; background: #fbf3e4; font-size: 9px; font-style: normal; }
+.mobile-supplier-head { display: flex; min-height: 29px; align-items: center; padding: 6px 9px 2px; background: #f1fcf8; }
+.mobile-supplier-head h2 { margin: 0; color: #35464b; font-size: 13px; line-height: 1.4; font-weight: 600; }
+.mobile-supplier-meta { display: flex; min-height: 23px; align-items: center; justify-content: space-between; gap: 8px; padding: 0 9px; border-bottom: 1px solid #e3ece8; color: #899599; background: #f1fcf8; font-size: 9px; line-height: 1; }
+.mobile-supplier-meta > span:last-child { display: inline-flex; align-items: center; gap: 6px; line-height: 1; }
+.mobile-supplier-meta b { color: #7d898c; font-size: 9px; font-weight: 400; }
+.mobile-supplier-meta time { color: #526368; font-size: 9px; }
 .mobile-stage-list { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); padding: 8px 7px 7px; }
 .mobile-stage { position: relative; display: grid; grid-template-columns: 8px minmax(0,1fr); align-items: center; column-gap: 4px; row-gap: 4px; min-height: 36px; }
 .mobile-stage:not(:last-child)::after { position: absolute; top: 4px; left: 10px; right: 0; height: 1px; background: #d8e1de; content: ''; }
@@ -73,13 +73,11 @@ button { letter-spacing: 0; }
 .mobile-stage small { grid-column: 2; color: #9aa4a7; font-size: 8px; white-space: nowrap; }
 .mobile-stage.pending .mobile-stage-node { border-color: #c18b3d; background: #f8edd9; }
 .mobile-stage.pending small { color: #a67c40; }
-.mobile-material-heading { display: flex; align-items: center; justify-content: space-between; padding: 7px 9px 5px; border-top: 1px solid #edf1f0; }
-.mobile-material-heading strong { color: #526166; font-size: 11px; }
-.mobile-material-heading span { color: #909b9e; font-size: 9px; }
-.mobile-material-columns { display: grid; grid-template-columns: minmax(0,1fr) 48px 76px; align-items: center; min-height: 28px; padding: 0 9px; color: #777; background: #eee; font-size: 9px; }
+.mobile-material-columns { display: grid; grid-template-columns: minmax(0,1fr) 43px 54px 65px; align-items: center; min-height: 28px; padding: 0 9px; color: #777; background: #eee; font-size: 9px; }
 .mobile-material-columns span:not(:first-child) { text-align: center; }
+.mobile-material-columns em { color: #ed850e; font-style: normal; }
 .mobile-material-list { padding: 0 9px 4px; }
-.mobile-material-row { display: grid; grid-template-columns: minmax(0,1fr) 48px 76px; align-items: center; gap: 0; min-height: 38px; padding: 5px 0; border-top: 1px solid #f0f3f2; }
+.mobile-material-row { display: grid; grid-template-columns: minmax(0,1fr) 43px 54px 65px; align-items: center; gap: 0; min-height: 38px; padding: 5px 0; border-top: 1px solid #f0f3f2; }
 .mobile-material-name { min-width: 0; }
 .mobile-material-name b,.mobile-material-name small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mobile-material-name b { color: #46575c; font-size: 10px; font-weight: 500; }
@@ -91,4 +89,4 @@ button { letter-spacing: 0; }
 .mobile-empty { padding: 38px 12px; border: 1px solid #dbe6e2; border-radius: 5px; color: #829094; background: #fff; font-size: 12px; text-align: center; }
 .mobile-bottom-note { padding: 11px 12px; color: #8a9698; font-size: 10px; text-align: center; }
 @media (min-width: 600px) { .mobile-report-app { width: 394px; min-height: 820px; margin: 18px auto; border: 1px solid #d8e1de; box-shadow: 0 3px 16px rgb(31 60 50 / 10%); } }
-@media (max-width: 360px) { .mobile-filter-section { padding-right: 6px; padding-left: 6px; } .mobile-filter-row { gap: 5px; } .mobile-filter-controls { gap: 3px; } .mobile-supplier-search { flex-basis: 112px; width: 112px; } .mobile-supplier-inline-search { padding: 0 4px; font-size: 9px; } .mobile-supplier-search-button { flex-basis: 22px; width: 22px; } .mobile-time-shortcut { flex-basis: 59px; width: 59px; gap: 2px; padding: 0 2px 0 4px; font-size: 8px; } .mobile-time-shortcut svg { width: 11px; height: 11px; } .mobile-filter-row .mobile-filter-button { flex-basis: 20px; width: 20px; } .mobile-filter-dialog-body { gap: 13px; padding: 16px 10px 14px; } .mobile-dialog-field { grid-template-columns: 58px minmax(0,1fr); gap: 5px; font-size: 11px; } .mobile-dialog-field input { height: 39px; padding: 0 5px; font-size: 10px; } .mobile-dialog-date-range { grid-template-columns: minmax(0,1fr) 10px minmax(0,1fr); gap: 3px; } .mobile-date-filter .mobile-dialog-date-range input { padding: 0 3px; font-size: 9px; } .mobile-filter-dialog-actions { gap: 12px; padding: 2px 14px 14px; } }
+@media (max-width: 360px) { .mobile-filter-section { padding-right: 6px; padding-left: 6px; } .mobile-filter-row { gap: 5px; } .mobile-filter-controls { gap: 3px; } .mobile-supplier-search { flex-basis: 112px; width: 112px; } .mobile-supplier-inline-search { padding: 0 4px; font-size: 9px; } .mobile-supplier-search-button { flex-basis: 22px; width: 22px; } .mobile-time-shortcut { flex-basis: 59px; width: 59px; gap: 2px; padding: 0 2px 0 4px; font-size: 8px; } .mobile-time-shortcut svg { width: 11px; height: 11px; } .mobile-filter-row .mobile-filter-button { flex-basis: 20px; width: 20px; } .mobile-material-columns,.mobile-material-row { grid-template-columns: minmax(0,1fr) 38px 48px 58px; } .mobile-filter-dialog-body { gap: 13px; padding: 16px 10px 14px; } .mobile-dialog-field { grid-template-columns: 58px minmax(0,1fr); gap: 5px; font-size: 11px; } .mobile-dialog-field input { height: 39px; padding: 0 5px; font-size: 10px; } .mobile-dialog-date-range { grid-template-columns: minmax(0,1fr) 10px minmax(0,1fr); gap: 3px; } .mobile-date-filter .mobile-dialog-date-range input { padding: 0 3px; font-size: 9px; } .mobile-filter-dialog-actions { gap: 12px; padding: 2px 14px 14px; } }
