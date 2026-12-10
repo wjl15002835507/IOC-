@@ -4,24 +4,49 @@ import { getEnabledConfigValues, getEnabledResponsibilityValues, type StaticMate
 import { createXlsxTemplate, readXlsxRows } from './xlsx-template';
 import StaticMaterialTrackingReport from './StaticMaterialTrackingReport';
 import FormulaHelp from './FormulaHelp';
+import { calculateRequiredConsumption, REMAINING_TOTAL_REQUIRED_FORMULA, VERIFIED_TOTAL_REQUIRED_FORMULA } from './static-material-consumption';
 
-export type StaticReportId = 'strategic' | 'special' | 'strategic-special-base' | 'new-static' | 'electromechanical' | 'static-consumption' | 'static-internal-control' | 'warning';
+export type StaticReportId = 'strategic' | 'special' | 'strategic-special-base' | 'new-static' | 'electromechanical' | 'static-consumption' | 'low-consumption-tracking' | 'static-internal-control' | 'warning';
 
 type Column = { key: string; label: string; width?: number; formula?: string; isNew?: boolean; isChanged?: boolean };
-type Filter = { key: string; label: string; type?: 'select' | 'date' | 'month'; options?: string[]; placeholder?: string; isNew?: boolean };
+type Filter = { key: string; label: string; type?: 'select' | 'date' | 'month'; options?: string[]; placeholder?: string };
 type ChangeRecord = { solution: string; opinion: string; updatedBy: string; updatedAt: string };
 type Row = Record<string, string | number | ChangeRecord[] | undefined> & { changeHistory?: ChangeRecord[] };
 const INITIAL_SOLUTION_FIELDS: (keyof Row)[] = ['solution','opinion','solutionDepartment','executionDepartment','solutionReportDate','expectedDate','retainedQuantity','retainedDate','expectedSampleDate'];
-let sharedRowUpdates: Record<string, Partial<Row>> = {};
-let sharedHistoryOverrides: Record<string, ChangeRecord[]> = {};
-let sharedInitialSolutionSnapshots: Record<string, Partial<Row>> = {};
+const lowConsumptionStorageKey = 'ioc-low-consumption-handling';
+const lowConsumptionKeyPrefix = 'low-consumption:';
+type HandlingState = {
+  updates: Record<string, Partial<Row>>;
+  history: Record<string, ChangeRecord[]>;
+  snapshots: Record<string, Partial<Row>>;
+};
+const readLowConsumptionHandling = (): Partial<HandlingState> => {
+  try {
+    return JSON.parse(window.localStorage.getItem(lowConsumptionStorageKey) ?? '{}') ?? {};
+  } catch {
+    return {};
+  }
+};
+const savedLowConsumptionHandling = readLowConsumptionHandling();
+let sharedRowUpdates = savedLowConsumptionHandling.updates ?? {};
+let sharedHistoryOverrides = savedLowConsumptionHandling.history ?? {};
+let sharedInitialSolutionSnapshots = savedLowConsumptionHandling.snapshots ?? {};
+const saveLowConsumptionHandling = ({ updates, history, snapshots }: HandlingState) => {
+  const lowConsumptionEntries = <T,>(records: Record<string, T>) =>
+    Object.fromEntries(Object.entries(records).filter(([key]) => key.startsWith(lowConsumptionKeyPrefix)));
+  window.localStorage.setItem(lowConsumptionStorageKey, JSON.stringify({
+    updates: lowConsumptionEntries(updates),
+    history: lowConsumptionEntries(history),
+    snapshots: lowConsumptionEntries(snapshots),
+  }));
+};
 type ReportConfig = { title: string; total: number; columns: Column[]; filters: Filter[]; rows: Row[] };
 type NewStaticTab = 'static' | 'electromechanical' | 'low-consumption';
 type NewStaticTabConfig = Omit<ReportConfig, 'title'> & { label: string; templateFields: string[] };
 type ImportMode = 'solution' | 'responsible-unit';
 
-const VERIFIED_TOTAL_REQUIRED_FORMULA = '定性：核定后总应消耗量 = 形成时可用库存 + 形成供应商未交量 - 核定计划需求量\n定量：核定后总应消耗量 = 形成时可用库存 + 形成供应商未交量 - 核定计划需求量 - 安全库存量';
-const REMAINING_TOTAL_REQUIRED_FORMULA = '定性：剩余总应消耗量 = 当前可用库存 + 当前供应商未交量 - 当前计划需求量\n定量：剩余总应消耗量 = 当前可用库存 + 当前供应商未交量 - 当前计划需求量 - 安全库存量';
+const ELECTROMECHANICAL_VERIFIED_FORMULA = '定性：核定后总应消耗量 = 形成时可用库存 + 形成供应商未交量 - 核定计划需求量\n定量：核定后总应消耗量 = 形成时可用库存 + 形成供应商未交量 - 核定计划需求量 - 安全库存量';
+const ELECTROMECHANICAL_REMAINING_FORMULA = '定性：剩余总应消耗量 = 当前可用库存 + 当前供应商未交量 - 当前计划需求量\n定量：剩余总应消耗量 = 当前可用库存 + 当前供应商未交量 - 当前计划需求量 - 安全库存量';
 
 // Switch off when the new-static report is allowed to update existing plans.
 const NEW_STATIC_EMPTY_SOLUTION_ONLY = true;
@@ -110,6 +135,10 @@ const calculatedDevelopmentType = (row: Row, rows: Row[] = baseRows): string => 
 };
 const recordKey = (row: Row) => `${String(row.factorySet ?? '').trim()}|${String(row.material ?? '').trim()}`;
 const newStaticImportKey = (row: Row) => `${String(row.material ?? '').trim()}|${String(row.factorySet ?? '').trim()}|${String(row.staticDate ?? '').trim()}`;
+const handlingKey = (row: Row, isLowConsumption: boolean) =>
+  isLowConsumption ? lowConsumptionKeyPrefix + newStaticImportKey(row) : recordKey(row);
+const solutionSnapshotKey = (row: Row, isLowConsumption: boolean) =>
+  isLowConsumption ? handlingKey(row, true) : newStaticImportKey(row);
 const responsibilityImportFields = (tab: NewStaticTab) => tab === 'electromechanical'
   ? ['工厂编码','工厂描述','物料编码','物料描述','责任单位','静态提出日期']
   : tab === 'low-consumption'
@@ -189,21 +218,23 @@ const configOptions = (materialType: StaticMaterialType, configType: 'solution' 
   return includePending ? [DEFAULT_SOLUTION, ...values] : values;
 };
 const responsibilityOptions = () => getEnabledResponsibilityValues();
+const selfMadeUnreceivedColumn: Column = { key:'selfMadeUnreceived', label:'自制未交', width:112, isNew:true };
 const newStaticStaticColumns: Column[] = [
   {key:'material',label:'物料编码'},{key:'materialDescription',label:'物料描述',width:300},{key:'development',label:'开发类型'},{key:'unit',label:'单位'},
   {key:'productionType',label:'产生类型'},
-  {key:'customOrderMaterial',label:'定制订单制物料',width:142,isNew:true},
+  {key:'customOrderMaterial',label:'定制订单制物料',width:142},
   {key:'category',label:'材料类别'},
   {key:'materialGroup',label:'物料组'},{key:'materialGroupName',label:'物料组描述',width:220},{key:'factorySet',label:'工厂编码'},
   {key:'factoryName',label:'工厂描述',width:180},{key:'minimumOrderQuantity',label:'最小起订量'},{key:'safetyStock',label:'安全库存'},
   {key:'staticDate',label:'形成静态时间',width:112},
   {key:'availableStock',label:'形成时可用库存',formula:'提出时可用库存=冻结库存(不可做账库存)+非限制库存(可做账库存)-中转库存(转运库存)，新增为静态物料时计算，静态展示'},
   {key:'supplierUnreceived',label:'形成供应商未交量',width:120},
+  selfMadeUnreceivedColumn,
   {key:'plannedDemand',label:'形成计划需求量'},{key:'plannedDemandApproved',label:'核定计划需求量'},
   {key:'totalRequiredApproved',label:'核定后总应消耗量',formula:VERIFIED_TOTAL_REQUIRED_FORMULA,isChanged:true},
-  {key:'threeMonthAverageConsumption',label:'近3个月月均消耗量',width:158,isNew:true,formula:'按工厂查询前三个月出库总量后除以 3。'},
+  {key:'threeMonthAverageConsumption',label:'近3个月月均消耗量',width:158,formula:'按工厂查询前三个月出库总量后除以 3。'},
   {key:'lastYearInbound',label:'近一年入库量',formula:'按工厂汇总配置的有效移动类型入库数量及采购订单对应的 101 入库数量。'},{key:'lastYearOutbound',label:'近一年出库量',formula:'按工厂汇总配置的有效移动类型出库数量及采购订单对应的 101 入库冲销数量。'},
-  {key:'afterSalesOutbound',label:'其中售后出库量',width:142,isNew:true},
+  {key:'afterSalesOutbound',label:'其中售后出库量',width:142},
   {key:'responsibleUnit',label:'静态责任单位',width:140},{key:'staticReason',label:'静态原因',width:130},
   {key:'solution',label:'处理方案类型',width:130},{key:'opinion',label:'处理意见',width:280},{key:'solutionDepartment',label:'方案制定部门',width:130},{key:'expectedDate',label:'预计消耗完成时间',width:140},
   {key:'retainedQuantity',label:'留用数量'},{key:'retainedDate',label:'留用时间',width:112},{key:'expectedSampleDate',label:'预计打样完成时间',width:140},
@@ -212,7 +243,7 @@ const newStaticElectromechanicalColumns: Column[] = [
   {key:'material',label:'物料编码'},{key:'materialDescription',label:'物料描述',width:300},{key:'productionType',label:'产生类型'},
   {key:'materialGroup',label:'物料组'},
   {key:'materialGroupName',label:'物料组描述',width:220},{key:'factorySet',label:'工厂编码'},{key:'factoryName',label:'工厂描述',width:180},
-  {key:'unit',label:'单位'},{key:'totalRequired',label:'核定后总应消耗量',formula:VERIFIED_TOTAL_REQUIRED_FORMULA,isChanged:true},{key:'staticDate',label:'静态提出日期',width:112},
+  {key:'unit',label:'单位'},{key:'totalRequired',label:'核定后总应消耗量',formula:ELECTROMECHANICAL_VERIFIED_FORMULA},{key:'staticDate',label:'静态提出日期',width:112},
   {key:'lastYearInbound',label:'近一年入库量',formula:'按工厂汇总配置的有效移动类型入库数量及采购订单对应的 101 入库数量。'},{key:'lastYearOutbound',label:'近一年出库量',formula:'按工厂汇总配置的有效移动类型出库数量及采购订单对应的 101 入库冲销数量。'},{key:'responsibleUnit',label:'责任单位',width:130},
   {key:'staticReason',label:'静态原因',width:130},{key:'solution',label:'处理方案类型',width:130},{key:'opinion',label:'处理意见',width:280},{key:'solutionDepartment',label:'方案制定部门',width:130},
   {key:'retainedQuantity',label:'留用数量'},{key:'retainedDate',label:'留用时间',width:112},
@@ -249,12 +280,12 @@ const newStaticLowConsumptionColumns: Column[] = [
 ];
 const newStaticBaseFilters: Filter[] = [{key:'staticDate',label:'静态提出日期',type:'month'},{key:'factoryName',label:'工厂描述',options:['板木公司供应工厂','定制公司供应工厂','清丰分公司供应工厂']},{key:'material',label:'物料编码',placeholder:'请输入物料编码'}];
 const maintenanceFilters = (materialType: StaticMaterialType): Filter[] => [{key:'solution',label:'处理方案类型',options:configOptions(materialType, 'solution', true)},{key:'opinion',label:'处理意见',placeholder:'请输入处理意见'},{key:'responsibleUnit',label:'责任单位',options:responsibilityOptions()},{key:'staticReason',label:'静态原因',options:configOptions(materialType, 'reason')}];
-const sapFieldDemoValues: Record<string, { customOrderMaterial: string; threeMonthAverageConsumption: number; afterSalesOutbound: number }> = {
-  '6199|101013732': { customOrderMaterial:'否', threeMonthAverageConsumption:6, afterSalesOutbound:2 },
-  '6199|104009061': { customOrderMaterial:'否', threeMonthAverageConsumption:58, afterSalesOutbound:16 },
-  '8599|104009061': { customOrderMaterial:'是', threeMonthAverageConsumption:52, afterSalesOutbound:12 },
-  '8999|105099901': { customOrderMaterial:'否', threeMonthAverageConsumption:0, afterSalesOutbound:0 },
-  '8999|105099902': { customOrderMaterial:'否', threeMonthAverageConsumption:0, afterSalesOutbound:0 },
+const sapFieldDemoValues: Record<string, { customOrderMaterial: string; threeMonthAverageConsumption: number; afterSalesOutbound: number; selfMadeUnreceived: number; safetyStock: number }> = {
+  '6199|101013732': { customOrderMaterial:'否', threeMonthAverageConsumption:6, afterSalesOutbound:2, selfMadeUnreceived:0, safetyStock:12 },
+  '6199|104009061': { customOrderMaterial:'否', threeMonthAverageConsumption:58, afterSalesOutbound:16, selfMadeUnreceived:12, safetyStock:100 },
+  '8599|104009061': { customOrderMaterial:'是', threeMonthAverageConsumption:52, afterSalesOutbound:12, selfMadeUnreceived:7, safetyStock:30 },
+  '8999|105099901': { customOrderMaterial:'否', threeMonthAverageConsumption:0, afterSalesOutbound:0, selfMadeUnreceived:8, safetyStock:12 },
+  '8999|105099902': { customOrderMaterial:'否', threeMonthAverageConsumption:0, afterSalesOutbound:0, selfMadeUnreceived:0, safetyStock:10 },
 };
 const sapFieldsForRow = (row: Row) => {
   const demoValues = sapFieldDemoValues[recordKey(row)];
@@ -262,13 +293,14 @@ const sapFieldsForRow = (row: Row) => {
     customOrderMaterial: row.customOrderMaterial ?? demoValues?.customOrderMaterial ?? '',
     threeMonthAverageConsumption: row.threeMonthAverageConsumption ?? demoValues?.threeMonthAverageConsumption ?? 0,
     afterSalesOutbound: row.afterSalesOutbound ?? demoValues?.afterSalesOutbound ?? 0,
+    selfMadeUnreceived: row.selfMadeUnreceived ?? demoValues?.selfMadeUnreceived,
+    safetyStock: row.safetyStock ?? demoValues?.safetyStock,
   };
 };
 const staticMaterialRows = makePaginatedDemoRows(baseRows.filter(row => row.category !== '电器').map((row, index) => ({
   ...row,
   ...sapFieldsForRow(row),
   minimumOrderQuantity: [10, 50, 20, 5, 10][index] ?? 10,
-  safetyStock: [12, 100, 30, 8, 12][index] ?? 12,
   availableStock: row.availableStock ?? row.currentStock,
   plannedDemandApproved: row.plannedDemand ?? 0,
   totalRequiredApproved: row.totalRequired ?? 0,
@@ -278,9 +310,9 @@ const newStaticTabs: Record<NewStaticTab, NewStaticTabConfig> = {
   electromechanical: { label:'机电材料', total:28, filters:[...newStaticBaseFilters,...maintenanceFilters('electromechanical')], columns:newStaticElectromechanicalColumns, rows:makePaginatedDemoRows(baseRows.filter(row=>row.category === '电器'), 28), templateFields:['工厂编码','工厂描述','物料编码','物料描述','责任单位','静态提出日期','处理方案类型','处理意见','方案制定部门','留用数量','留用时间','静态原因'] },
   'low-consumption': { label:'低耗材料', total:32, filters:[{...newStaticBaseFilters[0],label:'形成静态时间'},newStaticBaseFilters[1],newStaticBaseFilters[2],...maintenanceFilters('static')], columns:newStaticLowConsumptionColumns, rows:baseRows.filter(row => row.category !== '电器').map((row, index) => ({
     ...row,
+    ...sapFieldsForRow(row),
     unitName: row.unitName ?? row.unit,
     minimumOrderQuantity: [10, 50, 20, 5, 10, 8][index] ?? 10,
-    safetyStock: [12, 100, 30, 8, 12, 10][index] ?? 12,
     availableStock: row.availableStock ?? row.currentStock,
     plannedDemandApproved: row.plannedDemand ?? 0,
     totalRequiredApproved: row.totalRequired ?? 0,
@@ -288,15 +320,55 @@ const newStaticTabs: Record<NewStaticTab, NewStaticTabConfig> = {
     executionDepartment: row.solutionDepartment,
   })), templateFields:['工厂编码','工厂描述','物料编码','物料描述','静态责任单位','形成静态时间','处理方案类型','处理意见','方案制定部门','方案执行部门','方案提报日期','留用时间','预计消耗完成时间','静态原因'] },
 };
+const LOW_CONSUMPTION_REMAINING_FORMULA = REMAINING_TOTAL_REQUIRED_FORMULA.replace(/剩余总应消耗量/g, '剩余应消耗总量');
+const lowConsumptionSolutionImportFields = [
+  '物料编码', '工厂编码', '形成静态时间',
+  '方案执行部门', '处理方案类型', '处理意见', '方案提报日期', '预计消耗完成时间', '留用时间',
+];
+
+const lowConsumptionTrackingColumns: Column[] = [
+  ...newStaticLowConsumptionColumns.slice(0, 12),
+  {key:'totalRequiredApproved',label:'核定后总应消耗量',width:145,formula:VERIFIED_TOTAL_REQUIRED_FORMULA,isChanged:true},
+  {key:'plannedDemand',label:'形成计划需求量',width:130},
+  {key:'plannedDemandApproved',label:'核定计划需求量',width:130},
+  {key:'availableStock',label:'现可用库存',width:115},
+  {key:'currentSupplierUnreceived',label:'当前供应商未交量',width:145},
+  {key:'currentPlannedDemand',label:'当前计划需求量',width:130},
+  {key:'remainingRequired',label:'剩余应消耗总量',width:135,formula:LOW_CONSUMPTION_REMAINING_FORMULA,isChanged:true},
+  {key:'inventoryFactoryCode',label:'工厂编码',width:95},
+  {key:'currentStock',label:'各工厂现可用库存',width:145},
+  {key:'warehouseSet',label:'库位',width:90},
+  ...newStaticLowConsumptionColumns.slice(17, 26),
+  {key:'expectedDate',label:'预计消耗完成时间',width:145},
+  {key:'retainedDate',label:'留用时间',width:112},
+  {key:'staticMonths',label:'静态月数',width:95},
+  {key:'receivedQuantity',label:'入库数量',width:95},
+  {key:'totalOutbound',label:'总出库量',width:95},
+  {key:'retention',label:'留存率',width:85},
+];
+const lowConsumptionTrackingRows = newStaticTabs['low-consumption'].rows.map(row => {
+  const currentStock = Number(row.currentStock ?? 0);
+  const currentSupplierUnreceived = Number(row.supplierUnreceived ?? 0);
+  const currentPlannedDemand = Number(row.plannedDemand ?? 0);
+  return {
+    ...row,
+    availableStockAtFormation: row.availableStock,
+    availableStock: currentStock,
+    inventoryFactoryCode: row.factorySet,
+    currentSupplierUnreceived,
+    currentPlannedDemand,
+  };
+});
 const electromechanicalConsumptionColumns: Column[] = [
   {key:'material',label:'物料编码'},{key:'materialDescription',label:'物料描述',width:300},{key:'productionType',label:'产生类型'},{key:'factoryName',label:'工厂描述',width:180},
   {key:'development',label:'对应开发'},{key:'category',label:'材料类别'},{key:'unitName',label:'单位名称'},
-  {key:'reportedStock',label:'核定后总应消耗量',width:140,formula:VERIFIED_TOTAL_REQUIRED_FORMULA,isChanged:true},{key:'availableStock',label:'现可用库存',width:120,formula:'冻结库存(不可做账库存)+非限制库存(可做账库存)-中转库存(转运库存)'},{key:'totalRequired',label:'剩余总应消耗量',formula:REMAINING_TOTAL_REQUIRED_FORMULA,isChanged:true},
+  {key:'reportedStock',label:'核定后总应消耗量',width:140,formula:ELECTROMECHANICAL_VERIFIED_FORMULA},{key:'availableStock',label:'现可用库存',width:120,formula:'冻结库存(不可做账库存)+非限制库存(可做账库存)-中转库存(转运库存)'},{key:'totalRequired',label:'剩余总应消耗量',formula:ELECTROMECHANICAL_REMAINING_FORMULA},
   {key:'staticDate',label:'静态提出日期',width:112},{key:'received',label:'是否入库'},
   {key:'receivedQuantity',label:'入库数量'},{key:'responsibleUnit',label:'责任单位',width:130},{key:'staticReason',label:'静态原因',width:130},
   {key:'solution',label:'处理方案类型',width:130},{key:'opinion',label:'处理意见',width:280},{key:'retainedQuantity',label:'留用数量'},
-  {key:'retainedDate',label:'留用时间',width:112},{key:'totalOutbound',label:'总出库量'},{key:'outboundRatio',label:'总出库比例',formula:'总出库比例 = 总出库量 ÷ 核定后总应消耗量 × 100%',isChanged:true},
+  {key:'retainedDate',label:'留用时间',width:112},{key:'totalOutbound',label:'总出库量'},{key:'outboundRatio',label:'总出库比例',formula:'总出库比例 = 总出库量 ÷ 核定后总应消耗量 × 100%'},
 ];
+const currentSelfMadeUnreceivedColumn: Column = { ...selfMadeUnreceivedColumn, label:'当前自制未交量', width:140 };
 const staticConsumptionColumns: Column[] = [
   {key:'rowNumber',label:'序号',width:52},
   {key:'material',label:'物料编码',width:112},{key:'materialDescription',label:'物料描述',width:300},{key:'productionType',label:'产生类型',width:88},
@@ -305,10 +377,12 @@ const staticConsumptionColumns: Column[] = [
   {key:'totalRequiredApproved',label:'核定后总应消耗量',width:150,formula:VERIFIED_TOTAL_REQUIRED_FORMULA,isChanged:true},
   {key:'plannedDemand',label:'形成计划需求量',width:120},{key:'plannedDemandApproved',label:'核定计划需求量',width:120},
   {key:'availableStock',label:'现可用库存',width:120,formula:'冻结库存(不可做账库存)+非限制库存(可做账库存)-中转库存(转运库存)'},
-  {key:'supplierUnreceived',label:'当前供应商未交量',width:120,formula:'采购订单类型（CG01/CG03/CG07/CG08/CG09）的采购订单数量 − 已收货数量。'},{key:'currentPlannedDemand',label:'当前计划需求量',width:120,formula:'当前计划需求量 = 含备料 + 未排产 + 在制需求。'},
-  {key:'totalRequired',label:'剩余总应消耗量',width:140,formula:REMAINING_TOTAL_REQUIRED_FORMULA,isChanged:true},
+  {key:'supplierUnreceived',label:'当前供应商未交量',width:120,formula:'采购订单类型（CG01/CG03/CG07/CG08/CG09）的采购订单数量 − 已收货数量。'},
+  currentSelfMadeUnreceivedColumn,
+  {key:'currentPlannedDemand',label:'当前计划需求量',width:120,formula:'当前计划需求量 = 含备料 + 未排产 + 在制需求。'},
+  {key:'totalRequired',label:'剩余总应消耗量',width:140,formula:REMAINING_TOTAL_REQUIRED_FORMULA.replace(/自制未交/g, currentSelfMadeUnreceivedColumn.label),isChanged:true},
   {key:'factorySet',label:'工厂编码',width:80},{key:'currentStock',label:'各工厂现可用库存',width:150},
-  {key:'warehouseSet',label:'库位',width:90,isNew:true},
+  {key:'warehouseSet',label:'库位',width:90},
   {key:'responsibleUnit',label:'静态责任单位',width:140},{key:'staticReason',label:'静态原因',width:140},
   {key:'solutionDepartment',label:'方案制定部门',width:100},{key:'executionDepartment',label:'方案执行部门',width:100},
   {key:'solution',label:'处理方案类型',width:110},{key:'opinion',label:'处理意见',width:180},
@@ -316,7 +390,7 @@ const staticConsumptionColumns: Column[] = [
   {key:'expectedSampleDate',label:'预计打样完成时间',width:140},{key:'expectedDate',label:'预计消耗完成时间',width:140},
   {key:'staticMonths',label:'静态月数',width:100,formula:'静态月数 = 按形成静态时间计算已完成的完整自然月'},
   {key:'receivedQuantity',label:'入库数量',width:80},{key:'totalOutbound',label:'总出库量',width:80},
-  {key:'retention',label:'留存率',width:84,formula:'留存率=剩余应消耗量/核定后的总应消耗量*100%',isChanged:true},
+  {key:'retention',label:'留存率',width:84,formula:'留存率=剩余应消耗量/核定后的总应消耗量*100%'},
 ];
 const staticInternalControlColumns: Column[] = [
   {key:'material',label:'物料编码',width:112},
@@ -328,7 +402,7 @@ const staticInternalControlColumns: Column[] = [
   {key:'factorySet',label:'工厂编码',width:100},
   {key:'opinion',label:'处理意见',width:300},
   {key:'solution',label:'处理方案类型',width:130},
-  {key:'plannedDemand',label:'当前计划需求量',width:120},
+  {key:'currentPlannedDemand',label:'当前计划需求量',width:120},
   {key:'totalRequired',label:'剩余总应消耗量',width:130,formula:REMAINING_TOTAL_REQUIRED_FORMULA,isChanged:true},
   {key:'availableStock',label:'当前库存可用量',width:130},
   {key:'expectedDate',label:'预计消耗完成时间',width:140},
@@ -339,7 +413,6 @@ const staticConsumptionRows: Row[] = baseRows.filter(row => row.category !== '�
   const index = baseRows.filter(candidate => candidate.category !== '电器').indexOf(row);
   const trackingFields = {
     minimumOrderQuantity:[10,50,20,10,8][index] ?? 10,
-    safetyStock:[12,100,30,12,10][index] ?? 12,
     totalRequiredApproved:row.totalRequired ?? 0,
     plannedDemandApproved:row.plannedDemand ?? 0,
     currentPlannedDemand:row.plannedDemand ?? 0,
@@ -348,7 +421,7 @@ const staticConsumptionRows: Row[] = baseRows.filter(row => row.category !== '�
   // One material has two handling plans; its inventory metrics are shared by both lines.
   return [
     { ...row, ...sapFields, ...trackingFields, ...departments, executionDepartment:'内控部', solution:'材料替换', opinion:'库房走流程申请板材替换', retainedQuantity:'', retainedDate:'', expectedDate:'2027-03-23' },
-    { ...row, ...sapFields, ...trackingFields, ...departments, factorySet:'6199', factoryName:'板木公司供应工厂', responsibleUnit:'板木采购部', solutionDepartment:'板木产品部', executionDepartment:'内控部', solution:'材料替换', opinion:'板木分厂走流程申请材料替换', retainedQuantity:'', retainedDate:'', expectedDate:'2027-03-23' },
+    { ...row, ...sapFields, ...trackingFields, ...departments, factorySet:'6199', factoryName:'板木公司供应工厂', selfMadeUnreceived:0, safetyStock:12, responsibleUnit:'板木采购部', solutionDepartment:'板木产品部', executionDepartment:'内控部', solution:'材料替换', opinion:'板木分厂走流程申请材料替换', retainedQuantity:'', retainedDate:'', expectedDate:'2027-03-23' },
     { ...row, ...sapFields, ...trackingFields, ...departments, executionDepartment:'材料管理部', solution:'生产留用', opinion:'分公司库房走流程申请生产留用', retainedQuantity:24, retainedDate:'2026-12-23', expectedDate:'2026-12-23' },
   ];
 });
@@ -363,7 +436,7 @@ const staticInternalControlRows = (() => {
   return [...groups.values()].flat();
 })();
 const trackingDetailColumns = new Set(['rowNumber', 'factorySet', 'currentStock', 'warehouseSet', 'responsibleUnit', 'staticReason', 'solutionDepartment', 'executionDepartment', 'solution', 'opinion', 'retainedQuantity', 'retainedDate', 'expectedSampleDate', 'expectedDate']);
-const trackingQuantityColumns = new Set(['totalRequiredApproved', 'plannedDemand', 'plannedDemandApproved', 'availableStock', 'supplierUnreceived', 'currentPlannedDemand', 'totalRequired', 'receivedQuantity', 'totalOutbound']);
+const trackingQuantityColumns = new Set(['totalRequiredApproved', 'plannedDemand', 'plannedDemandApproved', 'availableStock', 'supplierUnreceived', selfMadeUnreceivedColumn.key, 'currentPlannedDemand', 'totalRequired', 'receivedQuantity', 'totalOutbound']);
 const trackingPrimaryFilters = new Set(['staticDate', 'factoryName', 'solutionDepartment', 'category', 'material']);
 const warningColumns: Column[] = [
   {key:'factoryName',label:'工厂',width:180},{key:'category',label:'材料类别'},{key:'warehouseName',label:'库存地点',width:220},
@@ -371,7 +444,7 @@ const warningColumns: Column[] = [
   {key:'totalRequired',label:'核定后总应消耗量',formula:VERIFIED_TOTAL_REQUIRED_FORMULA,isChanged:true},{key:'currentStock',label:'现可用库存',formula:'冻结库存(不可做账库存)+非限制库存(可做账库存)-中转库存(转运库存)'},{key:'unitName',label:'单位'},
   {key:'staticReason',label:'静态原因',width:130},{key:'solution',label:'处理方案类型',width:130},{key:'solutionDepartment',label:'方案制定部门',width:130},{key:'retainedQuantity',label:'留用数量'},
   {key:'retainedDate',label:'留用时间',width:112},{key:'opinion',label:'处理意见',width:280},{key:'totalOutbound',label:'总出库量'},
-  {key:'outboundRatio',label:'出库比例',formula:'出库比例 = 总出库量 ÷ 核定后总应消耗量 × 100%',isChanged:true},{key:'retention',label:'留存率',formula:'留存率=剩余应消耗量/核定后的总应消耗量*100%',isChanged:true},{key:'warningLevel',label:'警报级别'},
+  {key:'outboundRatio',label:'出库比例',formula:'出库比例 = 总出库量 ÷ 核定后总应消耗量 × 100%'},{key:'retention',label:'留存率',formula:'留存率=剩余应消耗量/核定后的总应消耗量*100%'},{key:'warningLevel',label:'警报级别'},
   {key:'staticDate',label:'呆滞提出时间',width:120},{key:'staticMonths',label:'静态月数',formula:'静态月数 = 按静态提出日期计算已完成的完整自然月'},
 ];
 const reports: Record<StaticReportId, ReportConfig> = {
@@ -380,9 +453,21 @@ const reports: Record<StaticReportId, ReportConfig> = {
   'strategic-special-base': { title:'战略和专项材料备料基础数据', total:12846, columns:strategicSpecialBaseColumns, filters:[{key:'version',label:'数据版本',options:['V20260813-003','V20260813-002','V20260812-001']},{key:'materialCode',label:'物料编码',placeholder:'请输入物料编码'},{key:'materialDescription',label:'物料描述',placeholder:'请输入物料描述'},{key:'materialType',label:'物料类型',options:['战略','专项']},{key:'status',label:'状态',options:['有效','失效']},{key:'changeType',label:'对比上次版本',options:['保持','新增','移除']}], rows:strategicSpecialVersionRows['V20260813-003'] },
   'new-static': { title:'新增静态物料表', ...newStaticTabs.static },
    electromechanical: { title:'机电材料跟踪消耗报表', total:84, filters:[{key:'staticDate',label:'静态提出日期',type:'month'},{key:'factoryName',label:'工厂描述',options:['定制公司供应工厂','板木公司供应工厂','清丰分公司供应工厂']},{key:'material',label:'物料编码',placeholder:'请输入物料编码'},{key:'development',label:'对应开发',options:['定制','板木','软体','配套']},{key:'category',label:'材料类别',options:['板材','封边带','五金','电器']},{key:'responsibleUnit',label:'责任单位',options:responsibilityOptions()},{key:'solution',label:'处理方案类型',options:configOptions('electromechanical', 'solution', true)}], columns:electromechanicalConsumptionColumns, rows:baseRows.filter(row=>row.category === '电器') },
-   'static-consumption': { title:'静态材料跟踪消耗报表', total:126, filters:[{key:'staticDate',label:'形成静态时间',type:'month'},{key:'factoryName',label:'工厂',options:['定制公司供应工厂','板木公司供应工厂','清丰分公司供应工厂']},{key:'solutionDepartment',label:'方案制定部门',options:['定制','板木','软体','板木产品部']},{key:'category',label:'材料类别',options:['板材','封边带','五金']},{key:'material',label:'物料',placeholder:'物料编码/描述'},{key:'development',label:'开发类型',options:DEVELOPMENT_OPTIONS},{key:'responsibleUnit',label:'静态责任单位',options:responsibilityOptions()},{key:'solution',label:'处理方案类型',placeholder:'请输入处理方案类型'},{key:'executionDepartment',label:'执行部门',placeholder:'请输入执行部门',isNew:true}], columns:staticConsumptionColumns, rows:staticConsumptionRows },
+   'static-consumption': { title:'静态材料跟踪消耗报表', total:126, filters:[{key:'staticDate',label:'形成静态时间',type:'month'},{key:'factoryName',label:'工厂',options:['定制公司供应工厂','板木公司供应工厂','清丰分公司供应工厂']},{key:'solutionDepartment',label:'方案制定部门',options:['定制','板木','软体','板木产品部']},{key:'category',label:'材料类别',options:['板材','封边带','五金']},{key:'material',label:'物料',placeholder:'物料编码/描述'},{key:'development',label:'开发类型',options:DEVELOPMENT_OPTIONS},{key:'responsibleUnit',label:'静态责任单位',options:responsibilityOptions()},{key:'solution',label:'处理方案类型',placeholder:'请输入处理方案类型'},{key:'executionDepartment',label:'执行部门',placeholder:'请输入执行部门'}], columns:staticConsumptionColumns, rows:staticConsumptionRows },
+   'low-consumption-tracking': {
+     title:'低耗材料消耗跟踪报表',
+     total:lowConsumptionTrackingRows.length,
+     filters:[
+       {...newStaticBaseFilters[0],label:'形成静态时间'},
+       newStaticBaseFilters[1],
+       {key:'material',label:'物料',placeholder:'请输入物料编码或物料描述'},
+       {key:'solution',label:'处理方案类型',placeholder:'请输入处理方案类型'},
+     ],
+     columns:lowConsumptionTrackingColumns,
+     rows:lowConsumptionTrackingRows,
+   },
    'static-internal-control': { title:'静态材料-内控', total:staticInternalControlRows.length, filters:[{key:'material',label:'物料',placeholder:'请输入物料编码或物料描述'},{key:'staticDate',label:'形成静态时间',type:'month'},{key:'solution',label:'处理方案类型',placeholder:'请输入处理方案类型'}], columns:staticInternalControlColumns, rows:staticInternalControlRows },
-   warning: { title:'静态物料警报表', total:2117, filters:[{key:'factoryName',label:'工厂',options:['定制公司供应工厂','板木公司供应工厂','清丰分公司供应工厂']},{key:'development',label:'对应开发',options:['定制','板木','软体','配套']},{key:'category',label:'材料类别',options:['五金','板材','封边带','电器']},{key:'material',label:'物料编码',placeholder:'请输入物料编码'},{key:'responsibleUnit',label:'责任单位',options:responsibilityOptions()},{key:'solution',label:'处理方案类型',options:commonSolutions},{key:'staticMonths',label:'静态月数区间',options:['0-6个月','7-12个月','13-24个月','24个月以上']},{key:'retention',label:'留存率区间',options:['0-10%','10-30%','30-60%','60-90%','90-100%']},{key:'warningLevel',label:'警报级别',options:['高危','警报','预警','正常']}], columns:warningColumns, rows:baseRows.map((row,index)=>({...row,staticMonths:[78,77,9,8,6][index],retention:['8.74%','93.68%','90.00%','90.00%','100.00%'][index],warningLevel:['高危','高危','预警','预警','正常'][index]})) },
+   warning: { title:'静态物料警报表', total:2117, filters:[{key:'factoryName',label:'工厂',options:['定制公司供应工厂','板木公司供应工厂','清丰分公司供应工厂']},{key:'development',label:'对应开发',options:['定制','板木','软体','配套']},{key:'category',label:'材料类别',options:['五金','板材','封边带','电器']},{key:'material',label:'物料编码',placeholder:'请输入物料编码'},{key:'responsibleUnit',label:'责任单位',options:responsibilityOptions()},{key:'solution',label:'处理方案类型',options:commonSolutions},{key:'staticMonths',label:'静态月数区间',options:['0-6个月','7-12个月','13-24个月','24个月以上']},{key:'retention',label:'留存率区间',options:['0-10%','10-30%','30-60%','60-90%','90-100%']},{key:'warningLevel',label:'警报级别',options:['高危','警报','预警','正常']}], columns:warningColumns, rows:baseRows.map((row,index)=>({...row,...sapFieldsForRow(row),staticMonths:[78,77,9,8,6][index],retention:['8.74%','93.68%','90.00%','90.00%','100.00%'][index],warningLevel:['高危','高危','预警','预警','正常'][index]})) },
 };
 
 const currentMonth = () => {
@@ -392,7 +477,7 @@ const currentMonth = () => {
 const emptyFilters = (config: Pick<ReportConfig, 'filters'>) => Object.fromEntries(config.filters.map(filter => [filter.key, filter.type === 'month' ? currentMonth() : '']));
 const defaultFilters = (config: Pick<ReportConfig, 'filters'>, reportId: StaticReportId) => {
   const filters = emptyFilters(config);
-  if (reportId === 'new-static' || reportId === 'static-internal-control' || reportId === 'static-consumption') filters.staticDate = '';
+  if (reportId === 'new-static' || reportId === 'static-internal-control' || reportId === 'static-consumption' || reportId === 'low-consumption-tracking') filters.staticDate = '';
   return filters;
 };
 
@@ -408,11 +493,24 @@ function StandardStaticMaterialReports({ reportId }: { reportId: StaticReportId 
   const [pageSize, setPageSize] = useState(20);
   const [filtersExpanded, setFiltersExpanded] = useState(false);
   const isTrackingReport = reportId === 'static-consumption';
+  const isLowConsumptionTracking = reportId === 'low-consumption-tracking';
+  const isLowConsumption = isLowConsumptionTracking || (reportId === 'new-static' && newStaticTab === 'low-consumption');
+  const usesBlankSolutionTemplate = isTrackingReport || isLowConsumptionTracking;
+  const importTab: NewStaticTab = isLowConsumption ? 'low-consumption' : isTrackingReport ? 'static' : newStaticTab;
   const [toast, setToast] = useState('');
   const [importOpen, setImportOpen] = useState(false);
   const [importMode, setImportMode] = useState<ImportMode>('solution');
+  const importFields = importMode === 'responsible-unit'
+    ? responsibilityImportFields(importTab)
+    : isLowConsumptionTracking
+      ? lowConsumptionSolutionImportFields
+      : isTrackingReport
+        ? activeConfig.columns.filter(column => column.key !== 'rowNumber').map(column => column.label)
+        : newStaticTabs[importTab].templateFields;
   const [importFile, setImportFile] = useState<File | null>(null);
   const [importError, setImportError] = useState('');
+  const [isImporting, setIsImporting] = useState(false);
+  const importInProgress = React.useRef(false);
   const [pendingDataDownloaded, setPendingDataDownloaded] = useState(false);
   const [historyOverrides, setHistoryOverrides] = useState<Record<string, ChangeRecord[]>>(() => sharedHistoryOverrides);
   const [rowUpdates, setRowUpdates] = useState<Record<string, Partial<Row>>>(() => sharedRowUpdates);
@@ -441,32 +539,50 @@ function StandardStaticMaterialReports({ reportId }: { reportId: StaticReportId 
       return [...activeRows, ...removedRows];
     }
     return activeConfig.rows.map(row => {
-      const key = recordKey(row);
+      const key = handlingKey(row, isLowConsumption);
       const calculated = calculatedDevelopmentType(row, activeConfig.rows);
       const merged: Row = { ...row, development: developmentOverrides[key] ?? calculated, ...rowUpdates[key] };
       if (reportId === 'new-static') {
-        for (const field of INITIAL_SOLUTION_FIELDS) merged[field] = initialSolutionSnapshots[newStaticImportKey(row)]?.[field] ?? row[field];
+        const snapshot = initialSolutionSnapshots[solutionSnapshotKey(row, isLowConsumption)];
+        for (const field of INITIAL_SOLUTION_FIELDS) merged[field] = snapshot?.[field] ?? row[field];
       }
-      if (['new-static', 'static-consumption', 'static-internal-control', 'warning'].includes(reportId)) {
-        const totalRequired = Number(merged.availableStock ?? 0) + Number(merged.supplierUnreceived ?? 0);
-        if (reportId === 'new-static') merged.totalRequiredApproved = totalRequired;
-        if (reportId === 'static-consumption') merged.reportedStock = totalRequired;
-        if (reportId === 'static-consumption' || reportId === 'static-internal-control' || reportId === 'warning') {
-          merged.totalRequired = totalRequired;
-        }
+      if ((reportId === 'new-static' && newStaticTab !== 'electromechanical') || isTrackingReport || isLowConsumptionTracking || reportId === 'warning') {
+        const verifiedTotal = calculateRequiredConsumption({
+          productionType: merged.productionType,
+          stock: merged.availableStockAtFormation ?? merged.availableStock,
+          supplierUnreceived: merged.supplierUnreceivedAtFormation ?? merged.supplierUnreceived,
+          selfMadeUnreceived: merged.selfMadeUnreceivedAtFormation ?? merged.selfMadeUnreceived,
+          plannedDemand: merged.plannedDemandApproved ?? merged.plannedDemand,
+          safetyStock: merged.safetyStockAtFormation ?? merged.safetyStock,
+        });
+        if (reportId === 'warning') merged.totalRequired = verifiedTotal;
+        else merged.totalRequiredApproved = verifiedTotal;
+      }
+      if (isTrackingReport || isLowConsumptionTracking || reportId === 'static-internal-control') {
+        const remainingTotal = calculateRequiredConsumption({
+          productionType: merged.productionType,
+          stock: merged.availableStock,
+          supplierUnreceived: merged.currentSupplierUnreceived ?? merged.supplierUnreceived,
+          selfMadeUnreceived: merged.selfMadeUnreceived,
+          plannedDemand: merged.currentPlannedDemand ?? merged.plannedDemand,
+          safetyStock: merged.safetyStock,
+        });
+        if (isLowConsumptionTracking) merged.remainingRequired = remainingTotal;
+        else merged.totalRequired = remainingTotal;
       }
       const solution = String(merged.solution ?? '').trim() || DEFAULT_SOLUTION;
-      const usesSampleDate = solution === '开发新品' || solution === '开发特款';
-      const reportedTotalRequired = Number((reportId === 'new-static' || reportId === 'warning' ? merged.totalRequired : merged.reportedStock) ?? 0);
+      const usesSampleDate = !isLowConsumption && (solution === '开发新品' || solution === '开发特款');
+      const reportedTotalRequired = Number((isTrackingReport || isLowConsumptionTracking ? merged.totalRequiredApproved : reportId === 'new-static' || reportId === 'warning' ? merged.totalRequired : merged.reportedStock) ?? 0);
       const totalOutbound = Number(merged.totalOutbound ?? 0);
       const outboundRatio = reportedTotalRequired > 0 ? `${(totalOutbound / reportedTotalRequired * 100).toFixed(2)}%` : '0.00%';
       const now = new Date();
       const staticDate = String(merged.staticDate ?? '');
       const staticMonths = staticDate ? Math.max(0, (now.getFullYear() - Number(staticDate.slice(0, 4))) * 12 + now.getMonth() + 1 - Number(staticDate.slice(5, 7))) : '';
-      const retention = reportedTotalRequired > 0 ? `${(Number(merged.availableStock ?? 0) / reportedTotalRequired * 100).toFixed(2)}%` : '0.00%';
-      return { ...merged, outboundRatio, ...(reportId === 'static-consumption' ? { staticMonths, retention } : {}), expectedDate:usesSampleDate ? '' : merged.expectedDate, expectedSampleDate:usesSampleDate ? merged.expectedSampleDate : '', changeHistory: historyOverrides[key] ?? row.changeHistory ?? [] };
+      const retentionQuantity = isLowConsumptionTracking ? merged.remainingRequired : merged.availableStock;
+      const retention = reportedTotalRequired > 0 ? `${(Number(retentionQuantity ?? 0) / reportedTotalRequired * 100).toFixed(2)}%` : '0.00%';
+      return { ...merged, outboundRatio, ...(isTrackingReport || isLowConsumptionTracking ? { staticMonths, retention } : {}), expectedDate:usesSampleDate ? '' : merged.expectedDate, expectedSampleDate:usesSampleDate ? merged.expectedSampleDate : '', changeHistory: historyOverrides[key] ?? row.changeHistory ?? [] };
     });
-  }, [activeConfig, developmentOverrides, historyOverrides, initialSolutionSnapshots, reportId, rowUpdates, selectedVersion]);
+  }, [activeConfig, developmentOverrides, historyOverrides, initialSolutionSnapshots, isLowConsumption, isLowConsumptionTracking, isTrackingReport, newStaticTab, reportId, rowUpdates, selectedVersion]);
   const rows = useMemo(() => reportRows.filter(row => activeConfig.filters.every(filter => {
     const query = applied[filter.key];
     if (!query) return true;
@@ -476,13 +592,14 @@ function StandardStaticMaterialReports({ reportId }: { reportId: StaticReportId 
     if (filter.key === 'retention') { const value=parseFloat(String(row.retention ?? '0')); const [min,max]=query.replace('%','').split('-').map(Number); return value >= min && value <= max; }
     if (filter.key === 'solution') return (String(row.solution ?? '').trim() || DEFAULT_SOLUTION).includes(query);
     if (reportId === 'static-internal-control' && filter.key === 'material') return String(row.material ?? '').trim() === query.trim() || String(row.materialDescription ?? '').toLowerCase().includes(query.trim().toLowerCase());
-    if (reportId === 'static-consumption' && filter.key === 'material') return String(row.material ?? '').includes(query.trim()) || String(row.materialDescription ?? '').toLowerCase().includes(query.trim().toLowerCase());
+    if ((isTrackingReport || isLowConsumptionTracking) && filter.key === 'material') return String(row.material ?? '').includes(query.trim()) || String(row.materialDescription ?? '').toLowerCase().includes(query.trim().toLowerCase());
     if (filter.type === 'month') return String(row[filter.key] ?? '').startsWith(query);
     return String(row[filter.key] ?? '').includes(query);
-  })), [applied, activeConfig, reportRows, reportId]);
+  })), [applied, activeConfig, isLowConsumptionTracking, isTrackingReport, reportRows, reportId]);
   const paginatedDemoReport = (reportId === 'new-static' && newStaticTab !== 'low-consumption') || reportId === 'static-internal-control';
-  const total = isTrackingReport || paginatedDemoReport ? rows.length : rows.length ? activeConfig.total : 0;
-  const visibleRows = isTrackingReport || paginatedDemoReport ? rows.slice((page - 1) * pageSize, page * pageSize) : rows;
+  const hasPaginatedRows = isTrackingReport || isLowConsumptionTracking || paginatedDemoReport;
+  const total = hasPaginatedRows ? rows.length : rows.length ? activeConfig.total : 0;
+  const visibleRows = hasPaginatedRows ? rows.slice((page - 1) * pageSize, page * pageSize) : rows;
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const flash = (message: string) => { setToast(message); window.setTimeout(() => setToast(''), 2200); };
   const versions = [
@@ -491,7 +608,6 @@ function StandardStaticMaterialReports({ reportId }: { reportId: StaticReportId 
     { id:'V20260812-001', time:'2026-08-12 08:16:03', count:'12,804', status:'传输成功' },
   ];
   const downloadPendingImportData = () => {
-    const importTab: NewStaticTab = reportId === 'static-consumption' ? 'static' : newStaticTab;
     if (reportId === 'new-static' && importMode === 'solution' && newStaticTab === 'static') {
       const missingMaterials = Array.from(new Set(reportRows
         .filter(row => !String(row.development ?? '').trim() || !String(row.responsibleUnit ?? '').trim())
@@ -503,25 +619,22 @@ function StandardStaticMaterialReports({ reportId }: { reportId: StaticReportId 
       }
     }
     setImportError('');
-    const fields = importMode === 'responsible-unit'
-      ? responsibilityImportFields(importTab)
-      : reportId === 'static-consumption'
-        ? activeConfig.columns.filter(column => column.key !== 'rowNumber').map(column => column.label)
-        : newStaticTabs[importTab].templateFields;
-    const pendingRows = reportId === 'static-consumption' && importMode === 'solution' ? [] : reportRows.filter(row => importMode === 'responsible-unit'
+    const fields = importFields;
+    const pendingRows = usesBlankSolutionTemplate && importMode === 'solution' ? [] : reportRows.filter(row => importMode === 'responsible-unit'
       ? !String(row.responsibleUnit ?? '').trim() || (newStaticTab === 'static' && !String(row.development ?? '').trim())
       : !String(row.solution ?? '').trim());
     const dataRows = pendingRows.map(row => Object.fromEntries(fields.map(field => [field, row[importFieldKey[field]] ?? ''])));
-    const materialType: StaticMaterialType = importTab === 'electromechanical' ? 'electromechanical' : importTab === 'low-consumption' ? 'low-consumption' : 'static';
     const validations = [
       ...(importMode === 'responsible-unit' && importTab === 'static' ? [{ field:'开发类型', values:DEVELOPMENT_OPTIONS, errorTitle:'开发类型无效', errorMessage:'请选择板木、软体或定制，且不能为空' }] : []),
       ...(fields.includes(responsibilityUnitField(importTab)) ? [{ field:responsibilityUnitField(importTab), values:responsibilityOptions(), errorTitle:'责任单位无效', errorMessage:'请选择配置中心已启用的责任单位，失效责任单位不可导入', prompt:'选项来自配置中心责任单位页签当前已启用项' }] : []),
       ...(importMode === 'solution' ? [
-        { field:'处理方案类型', values:configOptions(materialType, 'solution'), errorTitle:'处理方案无效', errorMessage:`请选择配置中心启用的${newStaticTabs[importTab].label}处理方案` },
-        { field:'静态原因', values:configOptions(materialType, 'reason'), errorTitle:'静态原因无效', errorMessage:`请选择配置中心启用的${newStaticTabs[importTab].label}静态原因` },
+        { field:'处理方案类型', values:configOptions(importTab, 'solution'), errorTitle:'处理方案无效', errorMessage:`请选择配置中心启用的${newStaticTabs[importTab].label}处理方案` },
+      ] : []),
+      ...(importMode === 'solution' && fields.includes('静态原因') ? [
+        { field:'静态原因', values:configOptions(importTab, 'reason'), errorTitle:'静态原因无效', errorMessage:`请选择配置中心启用的${newStaticTabs[importTab].label}静态原因` },
       ] : []),
     ];
-    const editableFields = reportId === 'static-consumption' && importMode === 'solution'
+    const editableFields = usesBlankSolutionTemplate && importMode === 'solution'
       ? fields
       : importMode === 'responsible-unit'
         ? importTab === 'static' ? ['开发类型','责任单位'] : [responsibilityUnitField(importTab)]
@@ -529,17 +642,16 @@ function StandardStaticMaterialReports({ reportId }: { reportId: StaticReportId 
     const url = URL.createObjectURL(createXlsxTemplate(fields, dataRows[0] ?? {}, validations, dataRows, editableFields, { freezeHeader:false, protectSheet:false }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = `${reportId === 'new-static' ? `新增${newStaticTabs[newStaticTab].label}` : '静态材料跟踪消耗报表'}${importMode === 'responsible-unit' ? '责任单位待导入数据' : '处理方案待导入数据'}.xlsx`;
+    link.download = `${reportId === 'new-static' ? `新增${newStaticTabs[newStaticTab].label}` : config.title}${importMode === 'responsible-unit' ? '责任单位待导入数据' : '处理方案待导入数据'}.xlsx`;
     link.click();
     URL.revokeObjectURL(url);
     setPendingDataDownloaded(true);
-    flash(reportId === 'static-consumption' ? '已下载空白处理方案模板，请填写物料、工厂和方案字段' : pendingRows.length ? `已下载 ${pendingRows.length} 条待导入数据` : '当前没有待导入数据，已下载空模板');
+    flash(usesBlankSolutionTemplate ? '已下载空白处理方案模板，请填写物料、工厂和方案字段' : pendingRows.length ? `已下载 ${pendingRows.length} 条待导入数据` : '当前没有待导入数据，已下载空模板');
   };
-  const confirmImport = async () => {
-    if (!pendingDataDownloaded) { setImportError('请先下载当前待导入数据，再上传处理后的文件。'); return; }
+  const applyImport = async () => {
+    if (!pendingDataDownloaded && !isLowConsumptionTracking) { setImportError('请先下载当前待导入数据，再上传处理后的文件。'); return; }
     if (!importFile) { flash('请选择导入文件'); return; }
     setImportError('');
-    const importTab: NewStaticTab = reportId === 'static-consumption' ? 'static' : newStaticTab;
     let headers: string[] = [];
     let dataRows: string[][] = [];
     try {
@@ -552,7 +664,7 @@ function StandardStaticMaterialReports({ reportId }: { reportId: StaticReportId 
         headers = Object.keys(records[0] ?? {});
         const dateColumns = new Set(headers.map((header, index) => /(日期|时间)$/.test(header) ? index : -1).filter(index => index >= 0));
         dataRows = records.map(record => headers.map((header, index) => {
-          const value = record[header] ?? '';
+          const value = (record[header] ?? '').trim();
           if (!dateColumns.has(index) || !/^\d{4,5}(?:\.\d+)?$/.test(value)) return value;
           return new Date(Date.UTC(1899, 11, 30) + Number(value) * 86_400_000).toISOString().slice(0, 10);
         }));
@@ -564,12 +676,16 @@ function StandardStaticMaterialReports({ reportId }: { reportId: StaticReportId 
       setImportError(error instanceof Error ? error.message : '文件读取失败，请检查模板格式后重试。');
       return;
     }
-    const expectedFields = importMode === 'responsible-unit'
-      ? responsibilityImportFields(importTab)
-      : reportId === 'static-consumption'
-        ? activeConfig.columns.filter(column => column.key !== 'rowNumber').map(column => column.label)
-        : newStaticTabs[importTab].templateFields;
-    if (headers.length !== expectedFields.length || headers.some((header,index)=>header !== expectedFields[index])) {
+    const expectedFields = importFields;
+    const isTrackingSolutionImport = isTrackingReport && importMode === 'solution';
+    const templateHeaders = isTrackingSolutionImport
+      ? headers.map(header => header === selfMadeUnreceivedColumn.label ? currentSelfMadeUnreceivedColumn.label : header)
+      : headers;
+    const matchesTemplate = (fields: string[]) => templateHeaders.length === fields.length
+      && templateHeaders.every((header, index) => header === fields[index]);
+    const matchesPreviousTrackingTemplate = isTrackingSolutionImport
+      && matchesTemplate(expectedFields.filter(field => field !== currentSelfMadeUnreceivedColumn.label));
+    if (!matchesTemplate(expectedFields) && !matchesPreviousTrackingTemplate) {
       setImportError(`导入文件列名或列顺序已变更，请保持模板固定顺序：${expectedFields.join('、')}。`);
       return;
     }
@@ -598,8 +714,10 @@ function StandardStaticMaterialReports({ reportId }: { reportId: StaticReportId 
         if (!responsibleUnit || (importTab === 'static' && !development)) { setImportError(`工厂 ${row.factorySet}、物料编码 ${material} 的${importTab === 'static' ? '开发类型和责任单位' : '责任单位'}不能为空，请补充后重新导入。`); return; }
         if (importTab === 'static' && !DEVELOPMENT_OPTIONS.includes(development)) { setImportError(`工厂 ${row.factorySet}、物料编码 ${material} 的开发类型“${development}”无效，请选择板木、软体或定制。`); return; }
         if (!responsibilityOptions().includes(responsibleUnit)) { setImportError(`工厂 ${row.factorySet}、物料编码 ${material} 的责任单位“${responsibleUnit}”已失效或不存在，请选择配置中心已启用的责任单位。`); return; }
-        nextUpdates[recordKey(row)] = { ...nextUpdates[recordKey(row)], ...(importTab === 'static' ? { development } : {}), responsibleUnit };
+        const key = handlingKey(row, isLowConsumption);
+        nextUpdates[key] = { ...nextUpdates[key], ...(importTab === 'static' ? { development } : {}), responsibleUnit };
       }
+      if (isLowConsumption && !persistLowConsumptionImport(nextUpdates, historyOverrides, initialSolutionSnapshots)) return;
       sharedRowUpdates = nextUpdates;
       setRowUpdates(nextUpdates);
       setImportOpen(false);
@@ -607,61 +725,74 @@ function StandardStaticMaterialReports({ reportId }: { reportId: StaticReportId 
       return;
     }
     const solutionIndex = headers.indexOf('处理方案类型');
-    const solutionDepartmentIndex = headers.indexOf('方案制定部门');
-    if (factoryIndex < 0 || materialIndex < 0 || solutionIndex < 0 || solutionDepartmentIndex < 0) { setImportError('处理方案导入文件必须包含“工厂编码”“物料编码”“处理方案类型”和“方案制定部门”。'); return; }
-    const nextHistory = { ...historyOverrides };
-    const nextUpdates = { ...rowUpdates };
-    const nextInitialSolutionSnapshots = { ...initialSolutionSnapshots };
+    const savedHandling = isLowConsumption ? readLowConsumptionHandling() : {};
+    const nextHistory = { ...historyOverrides, ...savedHandling.history };
+    const nextUpdates = { ...rowUpdates, ...savedHandling.updates };
+    const nextInitialSolutionSnapshots = { ...initialSolutionSnapshots, ...savedHandling.snapshots };
+    const allowedSolutions = configOptions(importTab, 'solution');
+    const allowedReasons = configOptions(importTab, 'reason');
     for (const values of dataRows) {
       const material = values[materialIndex];
       if (!String(values[solutionIndex] ?? '').trim()) { setImportError(`工厂编码 ${values[factoryIndex]}、物料编码 ${material} 的处理方案类型不能为空。`); return; }
       const row = reportRows.find(item=>newStaticImportKey(item) === `${material}|${values[factoryIndex]}|${values[staticDateIndex]}`);
       if (!row) { setImportError(`工厂编码 ${values[factoryIndex]}、物料编码 ${material} 的形成静态时间 ${values[staticDateIndex]} 未匹配到记录。`); return; }
-      const key = recordKey(row);
+      const key = handlingKey(row, isLowConsumption);
+      const currentRow = { ...row, ...nextUpdates[key] };
       if (reportId === 'new-static' && NEW_STATIC_EMPTY_SOLUTION_ONLY && String(nextUpdates[key]?.solution ?? row.solution ?? '').trim()) {
         setImportError(`工厂 ${row.factorySet}、物料编码 ${material} 已存在处理方案，新增静态表仅允许首次导入空方案记录；后续修改请到跟踪表导入。`);
         return;
       }
-      const readField = (label: string, fallback: Row[string]) => { const index=headers.indexOf(label); return index >= 0 ? values[index] : fallback; };
+      const readField = (label: string, fallback: Row[string]) => {
+        const index = headers.indexOf(label);
+        if (index < 0 || (isLowConsumptionTracking && !values[index])) return fallback;
+        return values[index];
+      };
       const currentSolution = String(nextUpdates[key]?.solution ?? row.solution ?? '').trim() || DEFAULT_SOLUTION;
       const currentOpinion = String(nextUpdates[key]?.opinion ?? row.opinion ?? '').trim();
       const solution = solutionIndex >= 0 ? (values[solutionIndex] || currentSolution) : currentSolution;
       const opinionIndex = headers.indexOf('处理意见');
       const opinion = opinionIndex >= 0 ? (values[opinionIndex] || currentOpinion) : currentOpinion;
-      const staticReason = String(readField('静态原因', row.staticReason) ?? '').trim();
-      const responsibleUnit = String(readField(responsibilityUnitField(importTab), row.responsibleUnit) ?? '').trim();
-      const importMaterialType: StaticMaterialType = importTab === 'electromechanical' ? 'electromechanical' : importTab === 'low-consumption' ? 'low-consumption' : 'static';
-      const allowedSolutions = configOptions(importMaterialType, 'solution');
-      const allowedReasons = configOptions(importMaterialType, 'reason');
       if (solutionIndex >= 0 && values[solutionIndex] && !allowedSolutions.includes(solution)) { setImportError(`工厂 ${row.factorySet}、物料编码 ${material} 的处理方案类型“${solution}”不在${newStaticTabs[importTab].label}配置启用项中。`); return; }
-      if (staticReason && !allowedReasons.includes(staticReason)) { setImportError(`工厂 ${row.factorySet}、物料编码 ${material} 的静态原因“${staticReason}”不在${newStaticTabs[importTab].label}配置启用项中。`); return; }
-      if (responsibleUnit && !responsibilityOptions().includes(responsibleUnit)) { setImportError(`工厂 ${row.factorySet}、物料编码 ${material} 的责任单位“${responsibleUnit}”已失效或不存在，请选择配置中心已启用的责任单位。`); return; }
       const changedSolution = solution !== currentSolution || opinion !== currentOpinion;
       if (changedSolution) {
         const records = nextHistory[key] ?? row.changeHistory ?? [];
         if (records.length >= 2) { setImportError(`工厂 ${row.factorySet}、物料编码 ${material} 的处理方案类型已累计变更 2 次，不能继续导入更新。`); return; }
         nextHistory[key] = [...records, { solution, opinion, updatedBy:'王俊励', updatedAt:new Date().toLocaleString('zh-CN', { hour12:false }).replace(/\//g,'-') }];
       }
-      const usesSampleDate = solution === '开发新品' || solution === '开发特款';
       const usesRetention = solution === '生产留用' || solution === '售后留用';
-      nextUpdates[key] = {
-        ...nextUpdates[key],
+      const solutionUpdates = {
         solution,
         opinion,
-        solutionDepartment:readField('方案制定部门', row.solutionDepartment),
-        executionDepartment:readField('方案执行部门', row.executionDepartment),
-        solutionReportDate:readField('方案提报日期', row.solutionReportDate),
+        executionDepartment:readField('方案执行部门', currentRow.executionDepartment),
+        solutionReportDate:readField('方案提报日期', currentRow.solutionReportDate),
+        expectedDate:readField('预计消耗完成时间', currentRow.expectedDate),
+        retainedDate:usesRetention ? readField('留用时间', currentRow.retainedDate) : '',
+      };
+      if (isLowConsumptionTracking) {
+        nextUpdates[key] = { ...nextUpdates[key], ...solutionUpdates };
+        continue;
+      }
+      const staticReason = String(readField('静态原因', currentRow.staticReason) ?? '').trim();
+      const responsibleUnit = String(readField(responsibilityUnitField(importTab), currentRow.responsibleUnit) ?? '').trim();
+      if (staticReason && !allowedReasons.includes(staticReason)) { setImportError(`工厂 ${row.factorySet}、物料编码 ${material} 的静态原因“${staticReason}”不在${newStaticTabs[importTab].label}配置启用项中。`); return; }
+      if (responsibleUnit && !responsibilityOptions().includes(responsibleUnit)) { setImportError(`工厂 ${row.factorySet}、物料编码 ${material} 的责任单位“${responsibleUnit}”已失效或不存在，请选择配置中心已启用的责任单位。`); return; }
+      const usesSampleDate = !isLowConsumption && (solution === '开发新品' || solution === '开发特款');
+      nextUpdates[key] = {
+        ...nextUpdates[key],
+        ...solutionUpdates,
+        solutionDepartment:readField('方案制定部门', currentRow.solutionDepartment),
         staticReason,
         responsibleUnit,
-        retainedQuantity:usesRetention ? readField('留用数量', row.retainedQuantity) : '',
-        retainedDate:usesRetention ? readField('留用时间', row.retainedDate) : '',
-        expectedDate:usesSampleDate ? '' : readField('预计消耗完成时间', row.expectedDate),
-        expectedSampleDate:usesSampleDate ? readField('预计打样完成时间', row.expectedSampleDate) : '',
+        retainedQuantity:usesRetention ? readField('留用数量', currentRow.retainedQuantity) : '',
+        expectedDate:usesSampleDate ? '' : solutionUpdates.expectedDate,
+        expectedSampleDate:usesSampleDate ? readField('预计打样完成时间', currentRow.expectedSampleDate) : '',
       };
-      if (reportId === 'new-static' && !Object.prototype.hasOwnProperty.call(nextInitialSolutionSnapshots, newStaticImportKey(row))) {
-        nextInitialSolutionSnapshots[newStaticImportKey(row)] = Object.fromEntries(INITIAL_SOLUTION_FIELDS.map(field => [field, nextUpdates[key][field] ?? row[field]]));
+      const snapshotKey = solutionSnapshotKey(row, isLowConsumption);
+      if (reportId === 'new-static' && !Object.prototype.hasOwnProperty.call(nextInitialSolutionSnapshots, snapshotKey)) {
+        nextInitialSolutionSnapshots[snapshotKey] = Object.fromEntries(INITIAL_SOLUTION_FIELDS.map(field => [field, nextUpdates[key][field] ?? row[field]]));
       }
     }
+    if (isLowConsumption && !persistLowConsumptionImport(nextUpdates, nextHistory, nextInitialSolutionSnapshots)) return;
     sharedHistoryOverrides = nextHistory;
     sharedRowUpdates = nextUpdates;
     sharedInitialSolutionSnapshots = nextInitialSolutionSnapshots;
@@ -671,10 +802,31 @@ function StandardStaticMaterialReports({ reportId }: { reportId: StaticReportId 
     setImportOpen(false);
     flash(`${importFile.name} 已提交处理方案导入`);
   };
+  const persistLowConsumptionImport = (updates: HandlingState['updates'], history: HandlingState['history'], snapshots: HandlingState['snapshots']) => {
+    try {
+      saveLowConsumptionHandling({ updates, history, snapshots });
+      return true;
+    } catch {
+      setImportError('浏览器无法保存导入结果，请检查本地存储后重试。');
+      return false;
+    }
+  };
+  const confirmImport = async () => {
+    if (importInProgress.current) return;
+    importInProgress.current = true;
+    setIsImporting(true);
+    try {
+      await applyImport();
+    } finally {
+      importInProgress.current = false;
+      setIsImporting(false);
+    }
+  };
   const downloadReportExport = () => {
     const fields = activeConfig.columns.map(column => column.label);
-    const dataRows = rows.map((row,index) => Object.fromEntries(activeConfig.columns.map(column => [column.label, column.key === 'rowNumber' ? index + 1 : column.key === 'solution' ? (String(row[column.key] ?? '').trim() || DEFAULT_SOLUTION) : column.key === 'warehouseSet' && isTrackingReport ? trackingWarehouseCode(row) : row[column.key] ?? ''])));
-    const url = URL.createObjectURL(createXlsxTemplate(fields, dataRows[0] ?? {}, [], dataRows, []));
+    const fieldKeys = activeConfig.columns.map(column => column.key);
+    const dataRows = rows.map((row,index) => Object.fromEntries(activeConfig.columns.map(column => [column.key, column.key === 'rowNumber' ? index + 1 : column.key === 'solution' ? (String(row[column.key] ?? '').trim() || DEFAULT_SOLUTION) : column.key === 'warehouseSet' && isTrackingReport ? trackingWarehouseCode(row) : row[column.key] ?? ''])));
+    const url = URL.createObjectURL(createXlsxTemplate(fields, dataRows[0] ?? {}, [], dataRows, [], { fieldKeys }));
     const link = document.createElement('a');
     link.href = url;
     link.download = `${config.title}${reportId === 'new-static' ? `-${newStaticTabs[newStaticTab].label}` : ''}查询结果.xlsx`;
@@ -697,7 +849,9 @@ function StandardStaticMaterialReports({ reportId }: { reportId: StaticReportId 
       const factoryCode = String(factoryRow.factorySet ?? '').trim();
       uniqueFactoryRows.set(factoryCode || `__row-${offset}`, factoryRow);
     });
-    return Array.from(uniqueFactoryRows.values()).reduce((total, factoryRow) => {
+    const factoryRows = Array.from(uniqueFactoryRows.values());
+    if (key === selfMadeUnreceivedColumn.key && factoryRows.every(factoryRow => factoryRow[key] == null || factoryRow[key] === '')) return undefined;
+    return factoryRows.reduce((total, factoryRow) => {
       const value = Number(String(factoryRow[key] ?? 0).replace(/,/g, ''));
       return total + (Number.isFinite(value) ? value : 0);
     }, 0);
@@ -730,20 +884,20 @@ function StandardStaticMaterialReports({ reportId }: { reportId: StaticReportId 
   return <section className={`static-report-page${isTrackingReport ? ' static-consumption-page' : ''}`} aria-label={config.title}>
     {reportId === 'new-static' && <nav className="static-report-tabs" aria-label="新增静态物料分类">{(Object.entries(newStaticTabs) as [NewStaticTab, NewStaticTabConfig][]).map(([id, tab])=><button key={id} type="button" className={newStaticTab === id ? 'active' : ''} onClick={()=>setNewStaticTab(id)}>{tab.label}</button>)}</nav>}
     <section className={`static-report-filters${isTrackingReport && filtersExpanded ? ' is-expanded' : ''}`} aria-label="查询条件">
-      {activeConfig.filters.filter(filter => !isTrackingReport || filtersExpanded || trackingPrimaryFilters.has(filter.key)).map(filter => <label key={filter.key} className={`static-filter-${filter.key}`}><span>{filter.label}{filter.isNew && <span className="static-report-new-badge">新增</span>}</span>{filter.key === 'responsibleUnit' ? <ResponsibilitySearchSelect value={draft[filter.key]} options={filter.options || responsibilityOptions()} onChange={value => setDraft(current => ({ ...current, [filter.key]: value }))} /> : filter.options ? <select value={draft[filter.key]} onChange={event=>setDraft(current=>({...current,[filter.key]:event.target.value}))}><option value="">全部</option>{filter.options.map(option=><option key={option}>{option}</option>)}</select> : filter.type === 'month' ? <div className="static-report-month-control"><input type="month" value={draft[filter.key]} disabled={!draft[filter.key]} onChange={event=>setDraft(current=>({...current,[filter.key]:event.target.value}))}/><div className="static-report-all-time"><input aria-label="全部时间" type="checkbox" checked={!draft[filter.key]} onChange={event=>setDraft(current=>({...current,[filter.key]:event.target.checked ? '' : currentMonth()}))}/><span>全部时间</span></div></div> : <input type={filter.type === 'date' ? 'date' : 'text'} value={draft[filter.key]} placeholder={filter.placeholder || '请选择'} onChange={event=>setDraft(current=>({...current,[filter.key]:event.target.value}))}/>}</label>)}
+      {activeConfig.filters.filter(filter => !isTrackingReport || filtersExpanded || trackingPrimaryFilters.has(filter.key)).map(filter => <label key={filter.key} className={`static-filter-${filter.key}`}><span>{filter.label}</span>{filter.key === 'responsibleUnit' ? <ResponsibilitySearchSelect value={draft[filter.key]} options={filter.options || responsibilityOptions()} onChange={value => setDraft(current => ({ ...current, [filter.key]: value }))} /> : filter.options ? <select value={draft[filter.key]} onChange={event=>setDraft(current=>({...current,[filter.key]:event.target.value}))}><option value="">全部</option>{filter.options.map(option=><option key={option}>{option}</option>)}</select> : filter.type === 'month' ? <div className="static-report-month-control"><input type="month" value={draft[filter.key]} disabled={!draft[filter.key]} onChange={event=>setDraft(current=>({...current,[filter.key]:event.target.value}))}/><div className="static-report-all-time"><input aria-label="全部时间" type="checkbox" checked={!draft[filter.key]} onChange={event=>setDraft(current=>({...current,[filter.key]:event.target.checked ? '' : currentMonth()}))}/><span>全部时间</span></div></div> : <input type={filter.type === 'date' ? 'date' : 'text'} value={draft[filter.key]} placeholder={filter.placeholder || '请选择'} onChange={event=>setDraft(current=>({...current,[filter.key]:event.target.value}))}/>}</label>)}
       <div className="static-report-actions">{isTrackingReport && <button type="button" className="static-tracking-expand" aria-expanded={filtersExpanded} onClick={() => setFiltersExpanded(value => !value)}>{filtersExpanded ? '收起' : '展开'}<ChevronDown size={12}/></button>}<button type="button" className="query" onClick={()=>{setApplied(draft);setPage(1);flash('查询完成');}}><Search size={14}/>查询</button><button type="button" className="reset" onClick={()=>{const next=defaultFilters(activeConfig, reportId);setDraft(next);setApplied(next);setPage(1);}}><RotateCcw size={14}/>重置</button></div>
     </section>
     <section className="static-report-table-panel">
-      <div className="static-report-toolbar"><div className="static-report-toolbar-context">{isTrackingReport && <span className="static-tracking-update">数据最后更新时间：<b>2026-10-16 07:00:00</b></span>}{reportId === 'strategic-special-base' && <><span>当前版本</span><b>{selectedVersion}</b><i>全量快照</i></>}</div><div className="static-report-toolbar-actions">{(reportId === 'strategic' || reportId === 'special') && <span className="static-report-data-updated-at"><span>数据更新时间：</span><b>{strategicDataUpdatedAt[reportId]}</b></span>}{reportId === 'strategic-special-base' && <button type="button" className="static-report-version-button" onClick={()=>setVersionDrawerOpen(true)}><History size={14}/>版本记录</button>}{(reportId === 'new-static' || isTrackingReport) && <button type="button" className="static-report-import-button" onClick={()=>{setImportMode('solution');setPendingDataDownloaded(false);setImportFile(null);setImportError('');setImportOpen(true)}}><Upload size={14}/>导入处理方案</button>}{reportId === 'new-static' && <button type="button" className="static-report-import-button secondary" onClick={()=>{setImportMode('responsible-unit');setPendingDataDownloaded(false);setImportFile(null);setImportError('');setImportOpen(true)}}><Upload size={14}/>导入责任单位</button>}<button type="button" onClick={downloadReportExport}><Download size={14}/>导出</button></div></div>
+      <div className="static-report-toolbar"><div className="static-report-toolbar-context">{isTrackingReport && <span className="static-tracking-update">数据最后更新时间：<b>2026-10-16 07:00:00</b></span>}{reportId === 'strategic-special-base' && <><span>当前版本</span><b>{selectedVersion}</b><i>全量快照</i></>}</div><div className="static-report-toolbar-actions">{(reportId === 'strategic' || reportId === 'special') && <span className="static-report-data-updated-at"><span>数据更新时间：</span><b>{strategicDataUpdatedAt[reportId]}</b></span>}{reportId === 'strategic-special-base' && <button type="button" className="static-report-version-button" onClick={()=>setVersionDrawerOpen(true)}><History size={14}/>版本记录</button>}{(reportId === 'new-static' || usesBlankSolutionTemplate) && <button type="button" className="static-report-import-button" onClick={()=>{setImportMode('solution');setPendingDataDownloaded(false);setImportFile(null);setImportError('');setImportOpen(true)}}><Upload size={14}/>导入处理方案</button>}{reportId === 'new-static' && <button type="button" className="static-report-import-button secondary" onClick={()=>{setImportMode('responsible-unit');setPendingDataDownloaded(false);setImportFile(null);setImportError('');setImportOpen(true)}}><Upload size={14}/>导入责任单位</button>}<button type="button" onClick={downloadReportExport}><Download size={14}/>导出</button></div></div>
       <div className="static-report-table-scroll"><table>
         <thead><tr>{activeConfig.columns.map(column => <th key={column.key} data-column={column.key} className={column.formula ? 'formula-column' : undefined} style={{ width:column.width, minWidth:column.width }}><span className="static-report-formula-header"><span className="static-report-formula-label">{column.label}</span>{column.isNew && <span className="static-report-new-badge">新增</span>}{column.isChanged && <span className="static-report-new-badge" style={{ backgroundColor:'#2878c8' }}>变更</span>}{column.formula && <FormulaHelp label={column.label} formula={column.formula}/>}</span></th>)}</tr></thead>
         <tbody>{visibleRows.map((row, index) => <tr key={`${recordKey(row)}-${index}`}>
           {activeConfig.columns.map(column => {
             if (shouldMergeFactoryCell(row, index, column.key)) return null;
-            const key = recordKey(row);
+            const key = handlingKey(row, isLowConsumption);
             const cellValue = column.key === 'rowNumber' ? (page - 1) * pageSize + index + 1 : column.key === 'solution' ? (String(row.solution ?? '').trim() || DEFAULT_SOLUTION) : column.key === 'warehouseSet' && isTrackingReport ? trackingWarehouseCode(row) : isTrackingSummaryColumn(column.key) ? trackingMergedValue(row, index, column.key) : row[column.key];
             const history = row.changeHistory ?? [];
-            const isChangeCell = ['new-static','electromechanical','static-consumption'].includes(reportId) && history.length > 0 && (column.key === 'solution' || column.key === 'opinion');
+            const isChangeCell = (usesBlankSolutionTemplate || reportId === 'new-static' || reportId === 'electromechanical') && history.length > 0 && (column.key === 'solution' || column.key === 'opinion');
             const isDevelopmentCell = reportId === 'new-static' && column.key === 'development';
             const isResponsibleUnitCell = reportId === 'new-static' && column.key === 'responsibleUnit';
             const pendingResponsibleUnit = pendingResponsibleUnits[key];
@@ -787,7 +941,56 @@ function StandardStaticMaterialReports({ reportId }: { reportId: StaticReportId 
       </table></div>
       <footer className="static-report-pagination"><span>共 {total} 条记录</span><div><select value={pageSize} onChange={event=>{setPageSize(Number(event.target.value));setPage(1);}}><option value="20">20 条/页</option><option value="50">50 条/页</option><option value="100">100 条/页</option></select><button type="button" aria-label="上一页" disabled={page===1} onClick={()=>setPage(value=>Math.max(1,value-1))}><ChevronLeft size={14}/></button>{Array.from({length:Math.min(pageCount,5)},(_,index)=>index+1).map(value=><button type="button" key={value} className={page===value?'current':''} onClick={()=>setPage(value)}>{value}</button>)}{pageCount>5&&<><span>...</span><button type="button" className={page===pageCount?'current':''} onClick={()=>setPage(pageCount)}>{pageCount}</button></>}<button type="button" aria-label="下一页" disabled={page===pageCount} onClick={()=>setPage(value=>Math.min(pageCount,value+1))}><ChevronRight size={14}/></button><span>第 {page} / {pageCount} 页</span></div></footer>
     </section>
-    {importOpen && <div className="static-report-import-backdrop" onMouseDown={event=>event.target === event.currentTarget && setImportOpen(false)}><section className="static-report-import-dialog" role="dialog" aria-modal="true" aria-labelledby="static-import-title"><header><strong id="static-import-title">{importMode === 'responsible-unit' ? '导入责任单位' : '导入处理方案'}</strong><button type="button" aria-label="关闭导入弹窗" onClick={()=>setImportOpen(false)}><X size={18}/></button></header><div className="static-report-import-body"><div className="static-report-import-file-row"><span>待导入数据</span><div><button type="button" className="static-report-template-link" onClick={downloadPendingImportData}><Download size={14}/>{isTrackingReport ? '下载空白处理方案模板' : '下载当前待导入数据'}</button><strong className={pendingDataDownloaded ? 'selected' : ''}>{pendingDataDownloaded ? '已下载，可上传处理后的文件' : '请先下载并维护当前待导入数据'}</strong></div></div><div className="static-report-import-file-row"><span>导入文件</span><div><label className="static-report-file-picker"><input type="file" disabled={!pendingDataDownloaded} accept=".xlsx,.csv" onChange={event=>{setImportFile(event.target.files?.[0] || null);setImportError('')}}/><Upload size={14}/><b>选择文件</b></label><strong className={importFile ? 'selected' : ''}>{importFile ? importFile.name : '支持 .xlsx、.csv 格式'}</strong></div></div><p>{isTrackingReport ? `请下载空白模板，填写物料编码、工厂编码、形成静态时间及处理方案字段。字段与新增静态物料表一致，修改记录沿用当前跟踪表规则。处理方案类型和静态原因必须为配置中心已启用项；处理方案类型或处理意见累计变更不得超过 2 次。` : importMode === 'responsible-unit' ? '下载责任单位或（静态材料页签的）开发类型为空的当前数据后，填写必需字段。系统按物料编码 + 分厂编码 + 形成静态时间更新，工厂描述与物料描述用于核对。' : `下载处理方案类型为空的当前数据后，填写处理方案类型、处理意见和方案制定部门。模板还包含：${newStaticTabs[newStaticTab].templateFields.join('、')}。处理方案类型和静态原因仅可选择配置中心对应${newStaticTabs[newStaticTab].label}页面的启用项；处理方案类型或处理意见累计变更不得超过 2 次。`}</p>{importError && <div className="static-report-import-error" role="alert">{importError}</div>}</div><footer><button type="button" className="static-report-cancel-button" onClick={()=>setImportOpen(false)}>取消</button><button type="button" className="static-report-confirm-import" onClick={confirmImport}>确认导入</button></footer></section></div>}
+    {importOpen && <div className="static-report-import-backdrop" onMouseDown={event => {
+      if (event.target === event.currentTarget && !isImporting) setImportOpen(false);
+    }}>
+      <section className="static-report-import-dialog" role="dialog" aria-modal="true" aria-labelledby="static-import-title">
+        <header>
+          <strong id="static-import-title">{importMode === 'responsible-unit' ? '导入责任单位' : '导入处理方案'}</strong>
+          <button type="button" aria-label="关闭导入弹窗" disabled={isImporting} onClick={() => setImportOpen(false)}><X size={18}/></button>
+        </header>
+        <div className="static-report-import-body">
+          <div className="static-report-import-file-row">
+            <span>{usesBlankSolutionTemplate ? '导入模板' : '待导入数据'}</span>
+            <div>
+              <button type="button" className="static-report-template-link" disabled={isImporting} onClick={downloadPendingImportData}>
+                <Download size={14}/>{usesBlankSolutionTemplate ? '下载空白处理方案模板' : '下载当前待导入数据'}
+              </button>
+              {pendingDataDownloaded && <strong className="selected">已下载，可上传处理后的文件</strong>}
+              {!pendingDataDownloaded && !isLowConsumptionTracking && <strong>请先下载并维护当前待导入数据</strong>}
+            </div>
+          </div>
+          <div className="static-report-import-file-row">
+            <span>导入文件</span>
+            <div>
+              <label className="static-report-file-picker">
+                <input type="file" aria-label="选择导入文件" disabled={isImporting || (!pendingDataDownloaded && !isLowConsumptionTracking)} accept=".xlsx,.csv" onChange={event => {
+                  setImportFile(event.target.files?.[0] ?? null);
+                  setImportError('');
+                }}/>
+                <Upload size={14}/><b>选择文件</b>
+              </label>
+              <strong className={importFile ? 'selected' : ''}>{importFile ? importFile.name : '支持 .xlsx、.csv 格式'}</strong>
+            </div>
+          </div>
+          {isLowConsumptionTracking ? <>
+            <p>按物料编码、工厂编码、形成静态时间（YYYY-MM-DD）匹配记录。可更新方案执行部门、处理方案类型、处理意见、方案提报日期、预计消耗完成时间和留用时间。方案类型须为低耗材料配置中的启用项。</p>
+            {!configOptions('low-consumption', 'solution').length && <p>请先在「配置中心 → 静态材料配置 → 处理方案配置 → 低耗材料」启用处理方案。</p>}
+          </> : isTrackingReport ? (
+            <p>请下载空白模板，填写物料编码、工厂编码、形成静态时间及处理方案字段。处理方案类型和静态原因必须为配置中心已启用项。处理方案类型或处理意见累计可变更 2 次。</p>
+          ) : importMode === 'responsible-unit' ? (
+            <p>下载责任单位或（静态材料页签的）开发类型为空的当前数据后，填写必需字段。系统按物料编码 + 分厂编码 + 形成静态时间更新，工厂描述与物料描述用于核对。</p>
+          ) : (
+            <p>下载处理方案类型为空的当前数据后，填写处理方案类型、处理意见和方案制定部门。处理方案类型和静态原因使用配置中心对应{newStaticTabs[newStaticTab].label}的启用项。处理方案类型或处理意见累计可变更 2 次。</p>
+          )}
+          {importError && <div className="static-report-import-error" role="alert">{importError}</div>}
+        </div>
+        <footer>
+          <button type="button" className="static-report-cancel-button" disabled={isImporting} onClick={() => setImportOpen(false)}>取消</button>
+          <button type="button" className="static-report-confirm-import" disabled={isImporting} onClick={confirmImport}>{isImporting ? '导入中…' : '确认导入'}</button>
+        </footer>
+      </section>
+    </div>}
     {historyDialog && <div className="static-report-history-backdrop" onMouseDown={event=>event.target === event.currentTarget && setHistoryDialog(null)}><section className="static-report-history-dialog" role="dialog" aria-modal="true" aria-labelledby="history-title"><header><div><strong id="history-title">处理方案变更记录</strong><span>物料编码：{historyDialog.material}</span></div><button type="button" aria-label="关闭变更记录" onClick={()=>setHistoryDialog(null)}><X size={18}/></button></header><div><table><thead><tr><th>处理方案类型</th><th>处理意见</th><th>更新人</th><th>更新时间</th></tr></thead><tbody>{historyDialog.records.map((record,index)=><tr key={`${record.updatedAt}-${index}`}><td>{record.solution}</td><td>{record.opinion || '-'}</td><td>{record.updatedBy}</td><td>{record.updatedAt}</td></tr>)}</tbody></table></div><footer><button type="button" className="static-report-confirm-import" onClick={()=>setHistoryDialog(null)}>关闭</button></footer></section></div>}
     {versionDrawerOpen && <div className="static-report-version-backdrop" onMouseDown={event=>event.target === event.currentTarget && setVersionDrawerOpen(false)}><aside className="static-report-version-drawer" aria-label="传输版本记录"><header><div><strong>传输版本记录</strong><span>外围系统每次全量传输均生成独立版本</span></div><button type="button" aria-label="关闭版本记录" onClick={()=>setVersionDrawerOpen(false)}><X size={18}/></button></header><div className="static-report-version-list">{versions.map(version=><button type="button" key={version.id} className={selectedVersion === version.id ? 'active' : ''} onClick={()=>{setSelectedVersion(version.id); setDraft(current=>({...current,version:version.id})); setApplied(current=>({...current,version:version.id})); setVersionDrawerOpen(false); flash(`已切换至 ${version.id}`);}}><span className="static-report-version-dot"/><div><strong>{version.id}{version.latest && <em>当前</em>}</strong><span>{version.time}</span></div><small>{version.count} 条</small><b>{version.status}</b></button>)}</div><footer><span>保留所有成功传输的全量快照</span></footer></aside></div>}
     {toast&&<div className="static-report-toast" role="status">{toast}</div>}

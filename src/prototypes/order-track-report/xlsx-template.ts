@@ -1,5 +1,5 @@
 type TemplateValidation = { field: string; values: string[]; errorTitle: string; errorMessage: string; prompt?: string };
-type TemplateOptions = { freezeHeader?: boolean; protectSheet?: boolean };
+type TemplateOptions = { freezeHeader?: boolean; protectSheet?: boolean; fieldKeys?: string[] };
 
 const encoder = new TextEncoder();
 const escapeXml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, character => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&apos;' }[character] || character));
@@ -66,7 +66,7 @@ export const createXlsxTemplateBytes = (fields: string[], sample: Record<string,
   const editable = new Set(editableFields);
   const rows = [
     `<row r="1" ht="24" customHeight="1">${fields.map((field, index) => inlineCell(`${columnName(index)}1`, field, 1)).join('')}</row>`,
-    ...rowData.map((row, rowIndex) => `<row r="${rowIndex + 2}">${fields.map((field, index) => inlineCell(`${columnName(index)}${rowIndex + 2}`, row[field] ?? '', editable.has(field) ? 2 : 0)).join('')}</row>`),
+    ...rowData.map((row, rowIndex) => `<row r="${rowIndex + 2}">${fields.map((field, index) => inlineCell(`${columnName(index)}${rowIndex + 2}`, row[options.fieldKeys?.[index] ?? field] ?? '', editable.has(field) ? 2 : 0)).join('')}</row>`),
   ].join('');
   const validationEntries = validations.map((validation, validationIndex) => {
     const fieldIndex = fields.indexOf(validation.field);

@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, Search, RotateCcw, X } from 'lucide-react';
 import { createXlsxTemplate } from './xlsx-template';
 import FormulaHelp from './FormulaHelp';
+import { AT_NORMAL_TOTAL_REQUIRED_FORMULA, calculateRequiredConsumption, VERIFIED_TOTAL_REQUIRED_FORMULA } from './static-material-consumption';
 import './static-material-tracking.css';
 
 type FocusTab = 'current' | 'normal' | 'no-stock';
@@ -27,8 +28,6 @@ type FocusRow = {
 type Column = { key: keyof FocusRow; label: string; width?: number; formula?: string; isChanged?: boolean };
 type Filters = { staticMonth: string; normalStart: string; normalEnd: string; noStockMonth: string; material: string; category: string };
 
-const VERIFIED_TOTAL_REQUIRED_FORMULA = '定性：核定后总应消耗量 = 形成时可用库存 + 形成供应商未交量 - 核定计划需求量\n定量：核定后总应消耗量 = 形成时可用库存 + 形成供应商未交量 - 核定计划需求量 - 安全库存量';
-
 const materialColumns: Column[] = [
   { key: 'material', label: '物料编码', width: 120 },
   { key: 'materialDescription', label: '物料描述', width: 290 },
@@ -45,8 +44,8 @@ const normalColumns: Column[] = [
   { key: 'availableStockAtNormal', label: '转为正常时可用库存', width: 160, formula: '转为正常时 IOC 汇总的全部工厂可用库存。' },
   { key: 'supplierUnreceivedAtNormal', label: '转为正常时供应商未交量', width: 178, formula: '转为正常时 IOC 汇总的全部工厂供应商未交量。' },
   { key: 'plannedDemandAtNormal', label: '转为正常时计划需求量', width: 170, formula: '转为正常时 IOC 汇总的全部工厂计划需求量。' },
-  { key: 'totalRequiredAtNormal', label: '转为正常时应消耗总量', width: 172, formula: '转为正常时应消耗总量 = 现可用库存 + 当前供应商未交量。' },
-  { key: 'retention', label: '留存率', width: 90, formula: '留存率=剩余应消耗量/核定后的总应消耗量*100%', isChanged: true },
+  { key: 'totalRequiredAtNormal', label: '转为正常时应消耗总量', width: 172, formula: AT_NORMAL_TOTAL_REQUIRED_FORMULA, isChanged: true },
+  { key: 'retention', label: '留存率', width: 90, formula: '留存率=剩余应消耗量/核定后的总应消耗量*100%' },
 ];
 
 const noStockColumns: Column[] = [
@@ -57,18 +56,57 @@ const noStockColumns: Column[] = [
   { key: 'firstPositiveAt', label: '有余量时间', width: 132, formula: '当月内首次有余量时间。' },
 ];
 
-const demoNormalRows: FocusRow[] = [
-  { material: '101013732', materialDescription: '3多层板单面贴水曲柳直纹木皮板2440*1220TT', productionType: '静态', category: '板材', staticDate: '2026-08-01', normalAt: '2026-10-12', staticMonths: 2, verifiedTotalRequired: 22, availableStockAtNormal: 18, supplierUnreceivedAtNormal: 0, plannedDemandAtNormal: 18, totalRequiredAtNormal: 18, retention: '81.82%', markChanges: [{ status: '正常', reason: 'SAP库房静态计算', changedAt: '2026-10-12 09:18:32' }, { status: '静态', reason: 'SAP库房静态计算', changedAt: '2026-08-01 08:05:11' }] },
-  { material: '104009061', materialDescription: 'H214#墨韵细木纹PVC浮雕封边带哑光1.2*28mm', productionType: '静态', category: '封边带', staticDate: '2026-07-01', normalAt: '2026-10-09', staticMonths: 3, verifiedTotalRequired: 610, availableStockAtNormal: 570, supplierUnreceivedAtNormal: 20, plannedDemandAtNormal: 590, totalRequiredAtNormal: 590, retention: '93.44%', markChanges: [{ status: '正常', reason: '开发中心产品工艺变更文件发布流程202283', changedAt: '2026-10-09 15:26:08' }, { status: '静态', reason: 'SAP库房静态计算', changedAt: '2026-07-01 08:13:42' }] },
-  { material: '104009061', materialDescription: 'H214#墨韵细木纹PVC浮雕封边带哑光1.2*28mm', productionType: '静态', category: '封边带', staticDate: '2026-07-01', normalAt: '2026-10-07', staticMonths: 3, verifiedTotalRequired: 610, availableStockAtNormal: 558, supplierUnreceivedAtNormal: 40, plannedDemandAtNormal: 598, totalRequiredAtNormal: 598, retention: '91.48%', markChanges: [{ status: '正常', reason: 'BOM回传正常', changedAt: '2026-10-07 10:16:24' }, { status: '静态', reason: 'SAP库房静态计算', changedAt: '2026-07-01 08:13:42' }] },
-  { material: '105099901', materialDescription: '清丰分厂专用装饰件', productionType: '预静态', category: '五金', staticDate: '2026-09-01', normalAt: '2026-10-03', staticMonths: 1, verifiedTotalRequired: 36, availableStockAtNormal: 36, supplierUnreceivedAtNormal: 0, plannedDemandAtNormal: 36, totalRequiredAtNormal: 36, retention: '100.00%', markChanges: [{ status: '正常', reason: 'BOM回传正常', changedAt: '2026-10-03 11:04:51' }, { status: '预静态', reason: 'SAP库房静态计算', changedAt: '2026-09-01 08:00:04' }] },
+// Formation snapshots used by the historical tracking tabs.
+const demoConsumptionTypes: Record<string, '定性' | '定量'> = {
+  '101013732': '定量',
+  '104009061': '定性',
+  '105099901': '定性',
+  '107002418': '定量',
+};
+
+const verifiedDemoTotals: Record<string, number> = {
+  '101013732': calculateRequiredConsumption({ productionType:demoConsumptionTypes['101013732'], stock:18, supplierUnreceived:0, selfMadeUnreceived:0, plannedDemand:6, safetyStock:12 }),
+  '104009061': calculateRequiredConsumption({ productionType:demoConsumptionTypes['104009061'], stock:1128, supplierUnreceived:60, selfMadeUnreceived:19, plannedDemand:180, safetyStock:130 }),
+  '105099901': calculateRequiredConsumption({ productionType:demoConsumptionTypes['105099901'], stock:36, supplierUnreceived:0, selfMadeUnreceived:8, plannedDemand:0, safetyStock:12 }),
+  '107002418': calculateRequiredConsumption({ productionType:demoConsumptionTypes['107002418'], stock:140, supplierUnreceived:0, selfMadeUnreceived:0, plannedDemand:0, safetyStock:8 }),
+};
+
+type NormalDemoRow = FocusRow & { selfMadeUnreceivedAtNormal: number; safetyStockAtNormal: number };
+const normalDemoSnapshots: NormalDemoRow[] = [
+  { material: '101013732', materialDescription: '3多层板单面贴水曲柳直纹木皮板2440*1220TT', productionType: '静态', category: '板材', staticDate: '2026-08-01', normalAt: '2026-10-12', staticMonths: 2, availableStockAtNormal: 18, supplierUnreceivedAtNormal: 0, plannedDemandAtNormal: 18, selfMadeUnreceivedAtNormal: 0, safetyStockAtNormal: 0, markChanges: [{ status: '正常', reason: 'SAP库房静态计算', changedAt: '2026-10-12 09:18:32' }, { status: '静态', reason: 'SAP库房静态计算', changedAt: '2026-08-01 08:05:11' }] },
+  { material: '104009061', materialDescription: 'H214#墨韵细木纹PVC浮雕封边带哑光1.2*28mm', productionType: '静态', category: '封边带', staticDate: '2026-07-01', normalAt: '2026-10-09', staticMonths: 3, availableStockAtNormal: 570, supplierUnreceivedAtNormal: 20, plannedDemandAtNormal: 590, selfMadeUnreceivedAtNormal: 5, safetyStockAtNormal: 130, markChanges: [{ status: '正常', reason: '开发中心产品工艺变更文件发布流程202283', changedAt: '2026-10-09 15:26:08' }, { status: '静态', reason: 'SAP库房静态计算', changedAt: '2026-07-01 08:13:42' }] },
+  { material: '104009061', materialDescription: 'H214#墨韵细木纹PVC浮雕封边带哑光1.2*28mm', productionType: '静态', category: '封边带', staticDate: '2026-07-01', normalAt: '2026-10-07', staticMonths: 3, availableStockAtNormal: 558, supplierUnreceivedAtNormal: 40, plannedDemandAtNormal: 598, selfMadeUnreceivedAtNormal: 4, safetyStockAtNormal: 30, markChanges: [{ status: '正常', reason: 'BOM回传正常', changedAt: '2026-10-07 10:16:24' }, { status: '静态', reason: 'SAP库房静态计算', changedAt: '2026-07-01 08:13:42' }] },
+  { material: '105099901', materialDescription: '清丰分厂专用装饰件', productionType: '预静态', category: '五金', staticDate: '2026-09-01', normalAt: '2026-10-03', staticMonths: 1, availableStockAtNormal: 36, supplierUnreceivedAtNormal: 0, plannedDemandAtNormal: 36, selfMadeUnreceivedAtNormal: 0, safetyStockAtNormal: 0, markChanges: [{ status: '正常', reason: 'BOM回传正常', changedAt: '2026-10-03 11:04:51' }, { status: '预静态', reason: 'SAP库房静态计算', changedAt: '2026-09-01 08:00:04' }] },
 ];
 
-const demoNoStockRows: FocusRow[] = [
-  { material: '104009061', materialDescription: 'H214#墨韵细木纹PVC浮雕封边带哑光1.2*28mm', productionType: '静态', category: '封边带', staticDate: '2026-07-01', verifiedTotalRequired: 610, noStockDate: '2026-10-01', firstPositiveAt: '2026-10-07', markChanges: [{ status: '静态', reason: 'SAP库房静态计算', changedAt: '2026-07-01 08:13:42' }] },
-  { material: '105099901', materialDescription: '清丰分厂专用装饰件', productionType: '预静态', category: '五金', staticDate: '2026-09-01', verifiedTotalRequired: 36, noStockDate: '2026-10-01', firstPositiveAt: '', markChanges: [{ status: '预静态', reason: 'SAP库房静态计算', changedAt: '2026-09-01 08:00:04' }] },
-  { material: '107002418', materialDescription: '暖白柔光灯带连接线 2m', productionType: '静态', category: '电器', staticDate: '2026-08-01', verifiedTotalRequired: 128, noStockDate: '2026-10-01', firstPositiveAt: '', markChanges: [{ status: '静态', reason: 'SAP库房静态计算', changedAt: '2026-08-01 08:30:14' }] },
+const demoNormalRows: FocusRow[] = normalDemoSnapshots.map(row => {
+  const totalRequiredAtNormal = calculateRequiredConsumption({
+    productionType: demoConsumptionTypes[row.material],
+    stock: row.availableStockAtNormal,
+    supplierUnreceived: row.supplierUnreceivedAtNormal,
+    selfMadeUnreceived: row.selfMadeUnreceivedAtNormal,
+    plannedDemand: row.plannedDemandAtNormal,
+    safetyStock: row.safetyStockAtNormal,
+  });
+  const verifiedTotalRequired = verifiedDemoTotals[row.material];
+  return {
+    ...row,
+    verifiedTotalRequired,
+    totalRequiredAtNormal,
+    retention: verifiedTotalRequired > 0 ? (totalRequiredAtNormal / verifiedTotalRequired * 100).toFixed(2) + '%' : '0.00%',
+  };
+});
+
+const noStockDemoSnapshots: FocusRow[] = [
+  { material: '104009061', materialDescription: 'H214#墨韵细木纹PVC浮雕封边带哑光1.2*28mm', productionType: '静态', category: '封边带', staticDate: '2026-07-01', noStockDate: '2026-10-01', firstPositiveAt: '2026-10-07', markChanges: [{ status: '静态', reason: 'SAP库房静态计算', changedAt: '2026-07-01 08:13:42' }] },
+  { material: '105099901', materialDescription: '清丰分厂专用装饰件', productionType: '预静态', category: '五金', staticDate: '2026-09-01', noStockDate: '2026-10-01', firstPositiveAt: '', markChanges: [{ status: '预静态', reason: 'SAP库房静态计算', changedAt: '2026-09-01 08:00:04' }] },
+  { material: '107002418', materialDescription: '暖白柔光灯带连接线 2m', productionType: '静态', category: '电器', staticDate: '2026-08-01', noStockDate: '2026-10-01', firstPositiveAt: '', markChanges: [{ status: '静态', reason: 'SAP库房静态计算', changedAt: '2026-08-01 08:30:14' }] },
 ];
+
+const demoNoStockRows: FocusRow[] = noStockDemoSnapshots.map(row => ({
+  ...row,
+  verifiedTotalRequired: verifiedDemoTotals[row.material],
+}));
 
 const currentMonth = () => {
   const now = new Date();

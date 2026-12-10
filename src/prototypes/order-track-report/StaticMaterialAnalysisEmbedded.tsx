@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import './static-material-analysis.css';
 import FormulaHelp from './FormulaHelp';
+import { calculateRequiredConsumption, VERIFIED_TOTAL_REQUIRED_FORMULA } from './static-material-consumption';
 import '../shared/ioc-navigation.css';
 import { formatAlertCondition, readAlertLevelConfig, type AlertCondition } from './static-material-config-data';
 
@@ -180,35 +181,44 @@ const afterMatrices: Record<DevType, Matrix> = {
   '定制': aggregateLatestMatrix([[5,7,6,12,5],[1,2,3,3,4],[5,3,0,4,4],[2,2,2,10,4],[3,2,2,5,5],[3,5,5,13,5],[8,8,3,13,8],[2,11,5,18,4],[7,16,7,38,10],[156,147,124,344,54]]),
 };
 
-const materials: MaterialRow[] = [
-  { code:'105010942', name:'LS-003银色拉手孔距288mmTT', dev:'定制', category:'五金', warehouse:'定制区1号总库定制呆滞库', reported:991, stock:991, plan:'售后留用', unit:'张', ageMonths:71, age:'10个月以上', retention:'≥60%', alert:1, reason:'供大于需', suggestion:'由销售部做进包件配套消化', staleDate:'2020/11/7', productionDate:'系统已无法查询' },
-  { code:'126001424', name:'青古色LS-034拉手孔距128MM(TT)', dev:'定制', category:'五金', warehouse:'定制区1号总库定制呆滞库', reported:190, stock:178, plan:'售后留用', unit:'个', ageMonths:70, age:'10个月以上', retention:'≥60%', alert:1, reason:'供大于需', suggestion:'由销售部做进包件配套消化', staleDate:'2020/12/3', productionDate:'系统已无法查询' },
-  { code:'198008693', name:'M079-128咖啡红铜锌合金拉手', dev:'定制', category:'五金', warehouse:'定制区1号总库定制呆滞库', reported:3424, stock:3120, plan:'生产留用', unit:'个', ageMonths:70, age:'10个月以上', retention:'≥60%', alert:1, reason:'供大于需', suggestion:'进包件配套消化', staleDate:'2020/12/3', productionDate:'2020/1/7' },
-  { code:'205009815', name:'MX-203眉线立铣金刚石刀1/2*20*51.3', dev:'定制', category:'低值', warehouse:'潜江呆滞材料库', reported:8, stock:8, plan:'生产留用', unit:'把', ageMonths:58, age:'10个月以上', retention:'≥60%', alert:1, reason:'业务取消呆滞', suggestion:'产品未退市，按分厂需求发放', staleDate:'2021/12/3', productionDate:'2020/11/9' },
-  { code:'118000310', name:'冷凝胶垫1780*2160*20mm(异型)', dev:'软体', category:'主材', warehouse:'羊马床垫总厂原材料库', reported:40, stock:40, plan:'生产留用', unit:'把', ageMonths:4, age:'≤3个月', retention:'≥60%', alert:1, reason:'供大于需', suggestion:'暂时留用', staleDate:'2026/6/2', productionDate:'2025/10/16' },
-  { code:'122015966', name:'45#星海竹炭乳胶1780*2180*20MM', dev:'软体', category:'主材', warehouse:'羊马床垫总厂原材料库', reported:4, stock:4, plan:'方案待定', unit:'把', ageMonths:4, age:'≤3个月', retention:'≥60%', alert:1, reason:'供大于需', suggestion:'暂时留用', staleDate:'2026/6/2', productionDate:'-' },
-  { code:'105020804', name:'通用沙发玫瑰金色蝴蝶装饰五金把', dev:'软体', category:'辅料', warehouse:'软体材料总库呆滞库', reported:41, stock:41, plan:'售后留用', unit:'个', ageMonths:4, age:'≤3个月', retention:'≥60%', alert:1, reason:'供大于需', suggestion:'售后使用', staleDate:'2026/6/2', productionDate:'2025/1/10' },
-  { code:'116006173', name:'98032软床床边床尾中纤把40*70*61', dev:'软体', category:'内外架', warehouse:'软体材料总库内架区', reported:16, stock:16, plan:'材料替换', unit:'个', ageMonths:4, age:'≤3个月', retention:'≥60%', alert:1, reason:'供大于需', suggestion:'退板式分厂改用', staleDate:'2026/6/2', productionDate:'2025/11/28' },
-  { code:'123022293', name:'600768-1-2储物单床体滑抽饰条A-15', dev:'板木', category:'辅料', warehouse:'五金总库呆滞库区', reported:1, stock:2, plan:'售后留用', unit:'个', ageMonths:4, age:'≤3个月', retention:'≥60%', alert:1, reason:'12分厂生产退回', suggestion:'售后再留用半年', staleDate:'2026/6/2', productionDate:'2026/2/5' },
-  { code:'104004022', name:'867B#松巴樱桃木PVC封边带1.2*28mm', dev:'板木', category:'封边带', warehouse:'二分厂封边带库', reported:172.4, stock:200, plan:'材料替换', unit:'米', ageMonths:4, age:'≤3个月', retention:'≥60%', alert:1, reason:'生产节约退库', suggestion:'替换相近颜色格板使用', staleDate:'2026/6/2', productionDate:'2026/2/5' },
-  { code:'104006178', name:'0.5mm尤加利染色木把细直把YT', dev:'板木', category:'木皮', warehouse:'五金总库呆滞库区', reported:302.85, stock:302.85, plan:'生产留用', unit:'骞虫柟米', ageMonths:37, age:'10个月以上', retention:'≥60%', alert:1, reason:'请购需求未使用把', suggestion:'替换餐桌面板打底使用', staleDate:'2023/9/3', productionDate:'系统已无法查询' },
-  { code:'105024943', name:'可调节黑色五金脚把20*40*(105-125)H', dev:'板木', category:'五金', warehouse:'五金总库呆滞库区', reported:70, stock:70, plan:'材料替换', unit:'个', ageMonths:11, age:'4-6个月', retention:'≥60%', alert:1, reason:'供大于需', suggestion:'板木分厂替换使用', staleDate:'2025/11/3', productionDate:'系统已无法查询' },
-  { code:'105022473', name:'喷砂灰铝横梁L6000*W34.65*D17', dev:'定制', category:'铝材', warehouse:'定制材料呆滞库', reported:20, stock:19, plan:'生产留用', unit:'张', ageMonths:35, age:'10个月以上', retention:'≥60%', alert:1, reason:'供大于需', suggestion:'高定物料随订单消化', staleDate:'2023/11/3', productionDate:'2023/7/13' },
-  { code:'105008320', name:'T4526-32拉手镀亮络(定制)YT', dev:'定制', category:'五金', warehouse:'1号总库定制呆滞把', reported:2806, stock:1882, plan:'采购处理', unit:'个', ageMonths:55, age:'10个月以上', retention:'≥60%', alert:1, reason:'供大于需', suggestion:'采购对接商家打折变卖', staleDate:'2021/12/3', productionDate:'2021/1/4' },
-  { code:'105014235', name:'LS1910-160亮不锈钢深咖啡色皮质拉手', dev:'定制', category:'五金', warehouse:'1号总库定制呆滞把', reported:572, stock:32, plan:'报废/变卖', unit:'个', ageMonths:39, age:'10个月以上', retention:'<30%', alert:1, reason:'供大于需', suggestion:'申请二折促销处理', staleDate:'2023/3/3', productionDate:'2021/1/25' },
+type MaterialSnapshot = Omit<MaterialRow, 'reported'> & {
+  stockAtFormation: number;
+  productionType?: '定性' | '定量';
+  supplierUnreceived?: number;
+  selfMadeUnreceived?: number;
+  plannedDemandApproved?: number;
+  safetyStock?: number;
+};
+
+const materials: MaterialSnapshot[] = [
+  { code:'105010942', name:'LS-003银色拉手孔距288mmTT', dev:'定制', category:'五金', warehouse:'定制区1号总库定制呆滞库', stockAtFormation:991, productionType:'定性', supplierUnreceived:10, selfMadeUnreceived:20, plannedDemandApproved:15, safetyStock:10, stock:991, plan:'售后留用', unit:'张', ageMonths:71, age:'10个月以上', retention:'≥60%', alert:1, reason:'供大于需', suggestion:'由销售部做进包件配套消化', staleDate:'2020/11/7', productionDate:'系统已无法查询' },
+  { code:'126001424', name:'青古色LS-034拉手孔距128MM(TT)', dev:'定制', category:'五金', warehouse:'定制区1号总库定制呆滞库', stockAtFormation:190, productionType:'定量', supplierUnreceived:5, plannedDemandApproved:4, safetyStock:4, stock:178, plan:'售后留用', unit:'个', ageMonths:70, age:'10个月以上', retention:'≥60%', alert:1, reason:'供大于需', suggestion:'由销售部做进包件配套消化', staleDate:'2020/12/3', productionDate:'系统已无法查询' },
+  { code:'198008693', name:'M079-128咖啡红铜锌合金拉手', dev:'定制', category:'五金', warehouse:'定制区1号总库定制呆滞库', stockAtFormation:3424, stock:3120, plan:'生产留用', unit:'个', ageMonths:70, age:'10个月以上', retention:'≥60%', alert:1, reason:'供大于需', suggestion:'进包件配套消化', staleDate:'2020/12/3', productionDate:'2020/1/7' },
+  { code:'205009815', name:'MX-203眉线立铣金刚石刀1/2*20*51.3', dev:'定制', category:'低值', warehouse:'潜江呆滞材料库', stockAtFormation:8, stock:8, plan:'生产留用', unit:'把', ageMonths:58, age:'10个月以上', retention:'≥60%', alert:1, reason:'业务取消呆滞', suggestion:'产品未退市，按分厂需求发放', staleDate:'2021/12/3', productionDate:'2020/11/9' },
+  { code:'118000310', name:'冷凝胶垫1780*2160*20mm(异型)', dev:'软体', category:'主材', warehouse:'羊马床垫总厂原材料库', stockAtFormation:40, stock:40, plan:'生产留用', unit:'把', ageMonths:4, age:'≤3个月', retention:'≥60%', alert:1, reason:'供大于需', suggestion:'暂时留用', staleDate:'2026/6/2', productionDate:'2025/10/16' },
+  { code:'122015966', name:'45#星海竹炭乳胶1780*2180*20MM', dev:'软体', category:'主材', warehouse:'羊马床垫总厂原材料库', stockAtFormation:4, stock:4, plan:'方案待定', unit:'把', ageMonths:4, age:'≤3个月', retention:'≥60%', alert:1, reason:'供大于需', suggestion:'暂时留用', staleDate:'2026/6/2', productionDate:'-' },
+  { code:'105020804', name:'通用沙发玫瑰金色蝴蝶装饰五金把', dev:'软体', category:'辅料', warehouse:'软体材料总库呆滞库', stockAtFormation:41, stock:41, plan:'售后留用', unit:'个', ageMonths:4, age:'≤3个月', retention:'≥60%', alert:1, reason:'供大于需', suggestion:'售后使用', staleDate:'2026/6/2', productionDate:'2025/1/10' },
+  { code:'116006173', name:'98032软床床边床尾中纤把40*70*61', dev:'软体', category:'内外架', warehouse:'软体材料总库内架区', stockAtFormation:16, stock:16, plan:'材料替换', unit:'个', ageMonths:4, age:'≤3个月', retention:'≥60%', alert:1, reason:'供大于需', suggestion:'退板式分厂改用', staleDate:'2026/6/2', productionDate:'2025/11/28' },
+  { code:'123022293', name:'600768-1-2储物单床体滑抽饰条A-15', dev:'板木', category:'辅料', warehouse:'五金总库呆滞库区', stockAtFormation:1, stock:2, plan:'售后留用', unit:'个', ageMonths:4, age:'≤3个月', retention:'≥60%', alert:1, reason:'12分厂生产退回', suggestion:'售后再留用半年', staleDate:'2026/6/2', productionDate:'2026/2/5' },
+  { code:'104004022', name:'867B#松巴樱桃木PVC封边带1.2*28mm', dev:'板木', category:'封边带', warehouse:'二分厂封边带库', stockAtFormation:172.4, stock:200, plan:'材料替换', unit:'米', ageMonths:4, age:'≤3个月', retention:'≥60%', alert:1, reason:'生产节约退库', suggestion:'替换相近颜色格板使用', staleDate:'2026/6/2', productionDate:'2026/2/5' },
+  { code:'104006178', name:'0.5mm尤加利染色木把细直把YT', dev:'板木', category:'木皮', warehouse:'五金总库呆滞库区', stockAtFormation:302.85, stock:302.85, plan:'生产留用', unit:'骞虫柟米', ageMonths:37, age:'10个月以上', retention:'≥60%', alert:1, reason:'请购需求未使用把', suggestion:'替换餐桌面板打底使用', staleDate:'2023/9/3', productionDate:'系统已无法查询' },
+  { code:'105024943', name:'可调节黑色五金脚把20*40*(105-125)H', dev:'板木', category:'五金', warehouse:'五金总库呆滞库区', stockAtFormation:70, stock:70, plan:'材料替换', unit:'个', ageMonths:11, age:'4-6个月', retention:'≥60%', alert:1, reason:'供大于需', suggestion:'板木分厂替换使用', staleDate:'2025/11/3', productionDate:'系统已无法查询' },
+  { code:'105022473', name:'喷砂灰铝横梁L6000*W34.65*D17', dev:'定制', category:'铝材', warehouse:'定制材料呆滞库', stockAtFormation:20, stock:19, plan:'生产留用', unit:'张', ageMonths:35, age:'10个月以上', retention:'≥60%', alert:1, reason:'供大于需', suggestion:'高定物料随订单消化', staleDate:'2023/11/3', productionDate:'2023/7/13' },
+  { code:'105008320', name:'T4526-32拉手镀亮络(定制)YT', dev:'定制', category:'五金', warehouse:'1号总库定制呆滞把', stockAtFormation:2806, stock:1882, plan:'采购处理', unit:'个', ageMonths:55, age:'10个月以上', retention:'≥60%', alert:1, reason:'供大于需', suggestion:'采购对接商家打折变卖', staleDate:'2021/12/3', productionDate:'2021/1/4' },
+  { code:'105014235', name:'LS1910-160亮不锈钢深咖啡色皮质拉手', dev:'定制', category:'五金', warehouse:'1号总库定制呆滞把', stockAtFormation:572, stock:32, plan:'报废/变卖', unit:'个', ageMonths:39, age:'10个月以上', retention:'<30%', alert:1, reason:'供大于需', suggestion:'申请二折促销处理', staleDate:'2023/3/3', productionDate:'2021/1/25' },
 ];
 
 const columns = [
   ['factoryName','工厂'],['category','材料类别'],['warehouse','库存地点'],['code','物料编码'],['name','物料名称'],['dev','对应开发'],['reported','核定后总应消耗量'],['stock','现可用库存'],['unit','单位'],['reason','静态原因'],['plan','处理方案类型'],['solutionDepartment','方案制定部门'],['retainedQuantity','留用数量'],['retainedDate','留用时间'],['suggestion','处理意见'],['totalOutbound','总出库量'],['outboundRatio','出库比例'],['retention','留存率'],['alert','警报级别'],['staleDate','呆滞提出时间'],['ageMonths','静态月数'],
 ] as const;
 const detailColumnFormulas: Record<string, string> = {
-  reported: '定性：核定后总应消耗量 = 形成时可用库存 + 形成供应商未交量 - 核定计划需求量\n定量：核定后总应消耗量 = 形成时可用库存 + 形成供应商未交量 - 核定计划需求量 - 安全库存量',
+  reported: VERIFIED_TOTAL_REQUIRED_FORMULA,
   stock: '现可用库存=冻结库存(不可做账库存)+非限制库存(可做账库存)-中转库存(转运库存)',
   outboundRatio: '出库比例 = 总出库量 ÷ 核定后总应消耗量 × 100%',
   retention: '留存率=剩余应消耗量/核定后的总应消耗量*100%',
   ageMonths: '静态月数 = 按静态提出日期计算已完成的完整自然月',
 };
-const changedDetailColumns = new Set(['reported', 'outboundRatio', 'retention']);
+const changedDetailColumns = new Set(['reported']);
 
 const menuItems = [
   { label:'我的应用', icon:Grid2X2 }, { label:'分析看板', icon:BarChart3 }, { label:'报表中心', icon:FileText },
@@ -279,7 +289,18 @@ const calculateAlertLevel = (row: MaterialRow) => {
   return alertLevelForCell(retentionIndex, ageIndex);
 };
 
-const normalizedMaterials = materials.map((row) => {
+const normalizedMaterials = materials.map((snapshot) => {
+  const row: MaterialRow = {
+    ...snapshot,
+    reported: calculateRequiredConsumption({
+      productionType: snapshot.productionType,
+      stock: snapshot.stockAtFormation,
+      supplierUnreceived: snapshot.supplierUnreceived,
+      selfMadeUnreceived: snapshot.selfMadeUnreceived,
+      plannedDemand: snapshot.plannedDemandApproved,
+      safetyStock: snapshot.safetyStock,
+    }),
+  };
   const months = effectiveStaticMonths(row);
   const totalOutbound = Math.max(0, row.reported - row.stock);
   const retained = row.plan === '生产留用' || row.plan === '售后留用';
