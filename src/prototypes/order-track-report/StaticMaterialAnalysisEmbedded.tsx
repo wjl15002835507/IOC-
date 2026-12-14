@@ -1,41 +1,20 @@
 /**
- * @name 静态材料处理跟踪分析 */
+ * @name 静态材料处理跟踪分析
+ */
 import React, { useMemo, useState } from 'react';
 import {
-  AlertTriangle,
-  BarChart3,
-  Boxes,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  CircleGauge,
-  Columns3,
-  Download,
-  FolderPlus,
-  FileSearch,
-  FileText,
-  Grid2X2,
-  LayoutDashboard,
-  Menu,
-  PackageSearch,
-  PieChart,
-  Printer,
-  Search,
-  Settings,
-  ShieldAlert,
-  SlidersHorizontal,
-  UserRound,
-  X,
+  BarChart3, Boxes, ChevronDown, ChevronLeft, ChevronRight, Columns3, Download, FileSearch, FileText,
+  FolderPlus, Grid2X2, Menu, PieChart, Printer, Search, Settings, ShieldAlert, SlidersHorizontal, UserRound, X,
 } from 'lucide-react';
 import './static-material-analysis.css';
 import FormulaHelp from './FormulaHelp';
 import { calculateRequiredConsumption, VERIFIED_TOTAL_REQUIRED_FORMULA } from './static-material-consumption';
 import '../shared/ioc-navigation.css';
-import { formatAlertCondition, readAlertLevelConfig, type AlertCondition } from './static-material-config-data';
+import { defaultAlertLevelConfig, formatAlertCondition, readAlertLevelConfig, type AlertCondition } from './static-material-config-data';
 
-type ViewId = 'overview' | 'alerts' | 'plans' | 'details';
+type AlertScope = 'retention' | 'other';
 type DevType = '软体' | '板木' | '定制';
-type FilterState = { factory: string; dev: string; alert: string; plan: string; age: string; retention: string[]; keyword: string };
+type Filters = { factory: string; plan: string; age: string; retention: string[] };
 type MaterialRow = {
   code: string; name: string; dev: DevType; category: string; warehouse: string; reported: number; stock: number;
   plan: string; unit: string; ageMonths: number; age: string; retention: string; alert: number; reason: string;
@@ -44,17 +23,28 @@ type MaterialRow = {
   totalOutbound?: number; outboundRatio?: string;
 };
 
-type Matrix = { rows: string[]; columns: string[]; values: number[][] };
-
 const number = new Intl.NumberFormat('zh-CN');
-const formatRetention = (stock: number, reported: number) => (reported ? (stock / reported) * 100 : 0).toFixed(2) + '%';
-const blankFilters: FilterState = { factory: '', dev: '', alert: '', plan: '', age: '', retention: [], keyword: '' };
-
-const devStats = [
-  { name: '软体', value: 445, percent: 21.1, color: '#3b82c4' },
-  { name: '板木', value: 272, percent: 12.9, color: '#d69a2d' },
-  { name: '定制', value: 1394, percent: 66.0, color: '#1aa681' },
+const blankFilters: Filters = { factory: '', plan: '', age: '', retention: [] };
+const departmentGroups = [
+  { dev: '', title: '全部' },
+  { dev: '定制', title: '方案制定部门-定制开发本部' },
+  { dev: '软体', title: '方案制定部门-软体开发本部' },
+  { dev: '板木', title: '方案制定部门-板木开发本部' },
 ] as const;
+const retentionPlans = [
+  { name: '计划留用', maxMonths: 12, within: '1年以内', over: '超过1年' },
+  { name: '售后留用', maxMonths: 36, within: '3年以内', over: '超过3年' },
+] as const;
+type RetentionPlan = typeof retentionPlans[number];
+
+const displayPlan = (plan: string) => plan === '生产留用' ? '计划留用' : plan || '方案待定';
+const findRetentionPlan = (plan: string) => retentionPlans.find(rule => rule.name === displayPlan(plan));
+const retentionAgeBand = (months: number, rule: RetentionPlan) => months <= rule.maxMonths ? rule.within : rule.over;
+const ageOptions = (plan: string, scope: AlertScope, otherBands: string[]) => {
+  if (scope === 'other') return otherBands;
+  const rules = retentionPlans.filter(rule => !plan || rule.name === plan);
+  return rules.flatMap(rule => [rule.within, rule.over]);
+};
 
 const factoryStats = [
   { name: '成都工厂', value: 988 },
@@ -63,123 +53,6 @@ const factoryStats = [
 ] as const;
 const materialFactory = (row: MaterialRow) => row.warehouse.includes('羊马') ? '羊马工厂' : row.warehouse.includes('潜江') ? '潜江工厂' : '成都工厂';
 
-const planStats = [
-  { name: '生产留用', value: 1295, percent: 61.3, color: '#168b72' },
-  { name: '售后留用', value: 206, percent: 9.8, color: '#45a77e' },
-  { name: '材料替换', value: 253, percent: 12.0, color: '#3b82c4' },
-  { name: '暂时留存', value: 0, percent: 0, color: '#2aa7a1' },
-  { name: '采购处理', value: 140, percent: 6.6, color: '#d69a2d' },
-  { name: '报废/变卖', value: 104, percent: 4.9, color: '#c85c54' },
-  { name: '开发新品', value: 61, percent: 2.9, color: '#7767b4' },
-  { name: '方案待定', value: 52, percent: 2.5, color: '#7b8790' },
-] as const;
-const planAlertByDev = {
-  '全部': { total: 2111, age24: 234, rows: [
-    { name:'生产留用', total:1295, alerts:[1214,24,23,34] },
-    { name:'售后留用', total:206, alerts:[183,6,4,13] },
-    { name:'材料替换', total:253, alerts:[158,6,18,71] },
-    { name:'暂时留存', total:0, alerts:[0,0,0,0] },
-    { name:'采购处理', total:140, alerts:[122,6,5,7] },
-    { name:'报废/变卖', total:104, alerts:[103,1,0,0] },
-    { name:'开发新品', total:61, alerts:[60,0,0,1] },
-    { name:'方案待定', total:52, alerts:[44,2,1,5] },
-  ]},
-  '软体': { total: 445, age24: 103, rows: [
-    { name:'生产留用', total:260, alerts:[230,2,5,23] },
-    { name:'售后留用', total:45, alerts:[34,1,1,9] },
-    { name:'材料替换', total:54, alerts:[44,4,1,5] },
-    { name:'暂时留存', total:0, alerts:[0,0,0,0] },
-    { name:'采购处理', total:4, alerts:[3,1,0,0] },
-    { name:'报废/变卖', total:15, alerts:[15,0,0,0] },
-    { name:'开发新品', total:56, alerts:[55,0,0,1] },
-    { name:'方案待定', total:11, alerts:[8,0,0,3] },
-  ]},
-  '板木': { total: 272, age24: 10, rows: [
-    { name:'生产留用', total:90, alerts:[84,2,1,3] },
-    { name:'售后留用', total:27, alerts:[24,1,0,2] },
-    { name:'材料替换', total:121, alerts:[54,0,5,62] },
-    { name:'暂时留存', total:0, alerts:[0,0,0,0] },
-    { name:'采购处理', total:26, alerts:[15,4,1,6] },
-    { name:'报废/变卖', total:2, alerts:[2,0,0,0] },
-    { name:'开发新品', total:1, alerts:[1,0,0,0] },
-    { name:'方案待定', total:5, alerts:[4,0,0,1] },
-  ]},
-  '定制': { total: 1394, age24: 121, rows: [
-    { name:'生产留用', total:945, alerts:[900,20,17,8] },
-    { name:'售后留用', total:134, alerts:[125,4,3,2] },
-    { name:'材料替换', total:78, alerts:[60,2,12,4] },
-    { name:'暂时留存', total:0, alerts:[0,0,0,0] },
-    { name:'采购处理', total:110, alerts:[104,1,4,1] },
-    { name:'报废/变卖', total:87, alerts:[86,1,0,0] },
-    { name:'开发新品', total:4, alerts:[4,0,0,0] },
-    { name:'方案待定', total:36, alerts:[32,2,1,1] },
-  ]},
-} as const;
-
-const overviewTableGroups = [
-  { label: '全部', key: '全部' },
-  { label: '定制', key: '定制' },
-  { label: '软体', key: '软体' },
-  { label: '板木', key: '板木' },
-] as const;
-
-const overviewAlertLevels = [1, 2, 3, 6] as const;
-const configuredAlertLevels = readAlertLevelConfig();
-
-const alertStats = [
-  { level: 1, name: configuredAlertLevels[3].severity, value: 1917, color: '#c84d49' },
-  { level: 2, name: configuredAlertLevels[2].severity, value: 55, color: '#e37a2f' },
-  { level: 3, name: configuredAlertLevels[1].severity, value: 66, color: '#d5a51f' },
-  { level: 6, name: configuredAlertLevels[0].severity, value: 73, color: '#ffffff' },
-] as const;
-
-const ageColumns = configuredAlertLevels.map(item => formatAlertCondition(item.staticMonths, '个月'));
-const retentionRows = configuredAlertLevels.map(item => formatAlertCondition(item.retention, '%'));
-const configuredAlertByNumericLevel: Record<number, typeof configuredAlertLevels[number]> = {
-  6: configuredAlertLevels[0],
-  3: configuredAlertLevels[1],
-  2: configuredAlertLevels[2],
-  1: configuredAlertLevels[3],
-};
-const ageUpperBounds = configuredAlertLevels.map(item => item.staticMonths.max);
-const alertConditionMatches = (value: number, condition: AlertCondition) => {
-  if (!Number.isFinite(value) || !Number.isFinite(condition.min) || !Number.isFinite(condition.max)) return false;
-  const lowerMatches = condition.minBoundary === 'closed' ? value >= condition.min : value > condition.min;
-  const upperMatches = condition.maxBoundary === 'closed' ? value <= condition.max : value < condition.max;
-  return lowerMatches && upperMatches;
-};
-
-const highestRiskConfiguredIndex = (value: number, key: 'retention' | 'staticMonths') => {
-  const matches = configuredAlertLevels.reduce<number[]>((result, item, index) => {
-    if (alertConditionMatches(value, item[key])) result.push(index);
-    return result;
-  }, []);
-  return matches.reduce((selected, candidate) => selected < 0 || latestAlertLevels[candidate] < latestAlertLevels[selected] ? candidate : selected, -1);
-};
-
-const aggregateLatestMatrix = (values: number[][]): Matrix => ({
-  rows: retentionRows,
-  columns: ageColumns,
-  values: [[0, 1, 2], [3, 4], [5], [6, 7, 8, 9]].map((sourceRows) => {
-    const underSix = sourceRows.reduce((sum, row) => sum + values[row][0], 0);
-    const sevenToNine = sourceRows.reduce((sum, row) => sum + values[row][1], 0);
-    const tenPlus = sourceRows.reduce((sum, row) => sum + values[row][2] + values[row][3] + values[row][4], 0);
-    const firstBand = Math.round(underSix * 0.55);
-    return [firstBand, underSix - firstBand, sevenToNine, tenPlus];
-  }),
-});
-
-const alertMatrices: Record<DevType, Matrix> = {
-  '软体': aggregateLatestMatrix([[39,3,2,4,9],[0,0,1,6,2],[2,0,1,3,4],[0,3,1,4,3],[1,0,0,3,8],[0,1,2,4,7],[1,0,1,5,6],[3,2,1,4,7],[2,2,2,7,12],[114,31,41,46,45]]),
-  '板木': aggregateLatestMatrix([[73,5,3,2,0],[1,0,0,1,1],[0,0,0,0,0],[1,1,1,1,1],[0,0,0,1,0],[1,2,0,0,0],[2,0,0,1,0],[3,0,0,1,0],[1,2,1,2,1],[103,22,18,13,7]]),
-  '定制': aggregateLatestMatrix([[10,16,7,15,6],[1,2,3,4,4],[5,8,0,6,5],[3,3,3,10,4],[3,2,4,5,5],[3,5,5,14,6],[9,9,4,16,11],[3,11,6,19,4],[7,20,8,42,15],[204,213,137,428,61]]),
-};
-
-const afterMatrices: Record<DevType, Matrix> = {
-  '软体': aggregateLatestMatrix([[33,3,1,1,3],[0,0,0,3,0],[2,0,1,3,2],[0,3,0,3,1],[0,0,0,2,2],[0,0,1,3,3],[1,0,1,1,3],[3,2,0,4,1],[2,2,2,5,2],[91,29,36,37,24]]),
-  '板木': aggregateLatestMatrix([[6,1,1,1,0],[0,0,0,0,0],[0,0,0,0,0],[0,0,1,1,1],[0,0,0,0,0],[0,1,0,0,0],[1,0,0,0,0],[0,0,0,0,0],[1,2,0,2,1],[65,12,11,9,5]]),
-  '定制': aggregateLatestMatrix([[5,7,6,12,5],[1,2,3,3,4],[5,3,0,4,4],[2,2,2,10,4],[3,2,2,5,5],[3,5,5,13,5],[8,8,3,13,8],[2,11,5,18,4],[7,16,7,38,10],[156,147,124,344,54]]),
-};
 
 type MaterialSnapshot = Omit<MaterialRow, 'reported'> & {
   stockAtFormation: number;
@@ -226,14 +99,53 @@ const menuItems = [
   { label:'导入', icon:FolderPlus }, { label:'自定义报表配置', icon:SlidersHorizontal },
 ];
 
-function AlertBadge({ level }: { level: number }) {
-  const stat = alertStats.find((item) => item.level === level) || alertStats[3];
-  return <span className={`alert-badge alert-${level}`}><i />{alertLevelLabel(level)} · {stat.name}</span>;
+
+const alertLevels = [6, 3, 2, 1] as const;
+const configuredAlertLevels = readAlertLevelConfig();
+const alertLevelLabel = (level: number) => configuredAlertLevels[alertLevels.findIndex(value => value === level)]?.level ?? '—';
+const alertSeverity = (level: number) => configuredAlertLevels[alertLevels.findIndex(value => value === level)]?.severity ?? '正常';
+
+const useDefaultBands = (key: 'staticMonths' | 'retention') => configuredAlertLevels.every((item, index) => {
+  const { min, max, minBoundary, maxBoundary } = item[key];
+  const fallback = defaultAlertLevelConfig[index][key];
+  return min === fallback.min && max === fallback.max
+    && minBoundary === fallback.minBoundary && maxBoundary === fallback.maxBoundary;
+});
+
+const defaultAgeBands = useDefaultBands('staticMonths');
+const defaultRetentionBands = useDefaultBands('retention');
+const ageColumns = defaultAgeBands ? ['≤3个月', '4-6个月', '7-9个月', '10个月以上']
+  : configuredAlertLevels.map(item => formatAlertCondition(item.staticMonths, '个月'));
+const retentionRows = defaultRetentionBands ? ['<30%', '30-50%', '50-70%', '≥70%']
+  : configuredAlertLevels.map(item => formatAlertCondition(item.retention, '%'));
+
+function matchesCondition(value: number, condition: AlertCondition) {
+  const { min, max, minBoundary, maxBoundary } = condition;
+  return (value > min || (minBoundary === 'closed' && value === min))
+    && (value < max || (maxBoundary === 'closed' && value === max));
 }
 
-const latestAlertLevels = [6, 3, 2, 1] as const;
-const alertLevelLabel = (level: number) => configuredAlertByNumericLevel[level]?.level || (level === 6 ? '-' : String(level) + String.fromCharCode(0x7ea7));
-const alertLevelForCell = (retentionIndex: number, ageIndex: number) => Math.min(latestAlertLevels[retentionIndex], latestAlertLevels[ageIndex]);
+function configuredBand(value: number, key: 'staticMonths' | 'retention') {
+  for (let index = configuredAlertLevels.length - 1; index >= 0; index--) {
+    if (matchesCondition(value, configuredAlertLevels[index][key])) return index;
+  }
+  const next = configuredAlertLevels.findIndex(item => value <= item[key].min);
+  return next < 0 ? configuredAlertLevels.length - 1 : Math.max(0, next - 1);
+}
+
+const otherAgeBand = (months: number) => defaultAgeBands
+  ? Number(months > 3) + Number(months > 6) + Number(months > 9)
+  : configuredBand(months, 'staticMonths');
+const getRetentionBand = (rate: number) => defaultRetentionBands
+  ? Number(rate >= 30) + Number(rate >= 50) + Number(rate >= 70)
+  : configuredBand(rate, 'retention');
+
+function calculateAlertLevel(plan: string, months: number, retentionBand: number) {
+  const rule = findRetentionPlan(plan);
+  if (rule) return months > rule.maxMonths ? 1 : 6;
+  return months <= 2 ? 6 : alertLevels[Math.max(otherAgeBand(months), retentionBand)];
+}
+
 const ANALYSIS_AS_OF = Date.UTC(2026, 5, 30);
 
 const parseMaterialDate = (value?: string) => {
@@ -261,37 +173,11 @@ const effectiveStaticMonths = (row: MaterialRow) => {
   return Math.max(0, row.ageMonths || 0);
 };
 
-const staticMonthBandIndex = (months: number) => {
-  const configuredIndex = highestRiskConfiguredIndex(months, 'staticMonths');
-  if (configuredIndex >= 0) return configuredIndex;
-  const index = ageUpperBounds.findIndex(upperBound => months <= upperBound);
-  return index < 0 ? ageColumns.length - 1 : index;
-};
 
-const staticMonthBand = (months: number) => {
-  return ageColumns[staticMonthBandIndex(months)];
-};
-
-const retentionBandIndex = (row: MaterialRow) => {
-  const retention = row.reported ? (row.stock / row.reported) * 100 : Number.NaN;
-  if (Number.isFinite(retention)) {
-    const configuredIndex = highestRiskConfiguredIndex(retention, 'retention');
-    if (configuredIndex >= 0) return configuredIndex;
-  }
-  return retentionRows.findIndex((item) => item === row.retention);
-};
-
-const calculateAlertLevel = (row: MaterialRow) => {
-  const months = effectiveStaticMonths(row);
-  if (months <= 2) return 6;
-  const ageIndex = staticMonthBandIndex(months);
-  const retentionIndex = Math.max(0, retentionBandIndex(row));
-  return alertLevelForCell(retentionIndex, ageIndex);
-};
-
-const normalizedMaterials = materials.map((snapshot) => {
+const normalizedMaterials = materials.map(snapshot => {
   const row: MaterialRow = {
     ...snapshot,
+    plan: displayPlan(snapshot.plan),
     reported: calculateRequiredConsumption({
       productionType: snapshot.productionType,
       stock: snapshot.stockAtFormation,
@@ -301,234 +187,208 @@ const normalizedMaterials = materials.map((snapshot) => {
       safetyStock: snapshot.safetyStock,
     }),
   };
-  const months = effectiveStaticMonths(row);
+  const ageMonths = effectiveStaticMonths(row);
+  const rate = row.reported > 0 ? row.stock / row.reported * 100 : 0;
+  const retentionBand = getRetentionBand(rate);
+  const rule = findRetentionPlan(row.plan);
   const totalOutbound = Math.max(0, row.reported - row.stock);
-  const retained = row.plan === '生产留用' || row.plan === '售后留用';
-  const solutionDepartment = row.plan === '售后留用' ? '售后服务部'
-    : row.plan === '生产留用' ? '生产管理部'
-      : row.plan === '开发新品' || row.plan === '开发特款' ? '产品研发部' : '供应链管理部';
+  const solutionDepartment = departmentGroups.find(group => group.dev === row.dev)?.title.replace('方案制定部门-', '');
   return {
     ...row,
-    ageMonths: months,
-    age: staticMonthBand(months),
-    alert: calculateAlertLevel(row),
+    ageMonths,
+    age: rule ? retentionAgeBand(ageMonths, rule) : ageColumns[otherAgeBand(ageMonths)],
+    retention: rate.toFixed(2) + '%',
+    retentionBand,
+    alert: calculateAlertLevel(row.plan, ageMonths, retentionBand),
     factoryName: materialFactory(row),
     solutionDepartment,
-    retainedQuantity: retained ? row.stock : 0,
-    retainedDate: retained ? row.staleDate : '-',
+    retainedQuantity: rule ? row.stock : 0,
+    retainedDate: rule ? row.staleDate : '-',
     totalOutbound,
     outboundRatio: row.reported ? ((totalOutbound / row.reported) * 100).toFixed(2) + '%' : '-',
   };
 });
+const otherPlans = [...new Set(normalizedMaterials.map(row => row.plan))].filter(plan => !findRetentionPlan(plan));
+type AnalysisRow = typeof normalizedMaterials[number];
 
-function MatrixView({ matrix, onSelect, colorByAlert = false }: { matrix: Matrix; onSelect: (retention: string, age: string, alertLevel: number) => void; colorByAlert?: boolean }) {
-  const max = Math.max(...matrix.values.flat());
-  const columnTotals = matrix.columns.map((_, columnIndex) => matrix.values.reduce((sum, row) => sum + row[columnIndex], 0));
-  const grandTotal = columnTotals.reduce((sum, value) => sum + value, 0);
-  return <div className="matrix-scroll"><table className="risk-matrix">
-    <thead><tr><th className="matrix-axis-heading"><span>留存率</span><i>/</i><span>静态月数</span></th>{matrix.columns.map((column) => <th key={column}>{column}</th>)}<th>合计</th></tr></thead>
-    <tbody>{matrix.rows.map((row, rowIndex) => {
-      const total = matrix.values[rowIndex].reduce((sum, value) => sum + value, 0);
-      return <tr key={row}><th>{row}</th>{matrix.values[rowIndex].map((value, columnIndex) => {
-        const intensity = max ? value / max : 0;
-        const alertLevel = alertLevelForCell(rowIndex, columnIndex);
-        return <td key={matrix.columns[columnIndex]}><button type="button" className={colorByAlert && value > 0 ? `matrix-alert-level-${alertLevel}` : ''} style={{ '--heat': intensity } as React.CSSProperties} onClick={() => onSelect(row, matrix.columns[columnIndex], alertLevel)} aria-label={row + " " + matrix.columns[columnIndex] + " " + value}><strong>{value || '-'}</strong>{value > 0 && <span>{((value / Math.max(total, 1)) * 100).toFixed(1)}%</span>}</button></td>;
-      })}<td className="matrix-total">{total}</td></tr>;
-    })}</tbody>
-    <tfoot><tr><th>合计</th>{columnTotals.map((value, index) => <td key={matrix.columns[index]}>{number.format(value)}</td>)}<td>{number.format(grandTotal)}</td></tr></tfoot>
+function AlertBadge({ level }: { level: number }) {
+  return <span className={'alert-badge alert-' + level}><i />{alertLevelLabel(level)} · {alertSeverity(level)}</span>;
+}
+
+function MatrixView({ rows, ages, groupName, plan, onSelect }: {
+  rows: AnalysisRow[];
+  ages: readonly string[];
+  groupName: string;
+  plan?: string;
+  onSelect: (rows: AnalysisRow[], context: string) => void;
+}) {
+  const cells = retentionRows.map((_, index) => ages.map(age => rows.filter(row => row.retentionBand === index && row.age === age)));
+  const columnTotals = ages.map((_, index) => cells.reduce((sum, row) => sum + row[index].length, 0));
+  const tableName = [groupName, plan].filter(Boolean).join(' · ');
+  return <div className="matrix-scroll"><table className="risk-matrix" aria-label={tableName}>
+    <thead>
+      {plan && <tr className="analysis-matrix-plan"><th colSpan={ages.length + 2}>{plan}</th></tr>}
+      <tr><th scope="col" className="matrix-axis-heading">留存率/静态月数</th>{ages.map(age => <th scope="col" key={age}>{age}</th>)}<th scope="col">物料总数</th></tr>
+    </thead>
+    <tbody>{cells.map((row, index) => <tr key={index}>
+      <th scope="row">{retentionRows[index]}</th>
+      {row.map((materials, ageIndex) => {
+        const level = materials.reduce((highest, material) => Math.min(highest, material.alert), 6);
+        const context = [tableName, retentionRows[index], ages[ageIndex]].join(' · ');
+        return <td key={ageIndex}>{materials.length
+          ? <button type="button" className={'matrix-alert-level-' + level} aria-label={context + ' · ' + materials.length + ' 条'} onClick={() => onSelect(materials, context)}>{number.format(materials.length)}</button>
+          : 0}</td>;
+      })}
+      <td className="matrix-total">{number.format(row.reduce((sum, materials) => sum + materials.length, 0))}</td>
+    </tr>)}</tbody>
+    <tfoot><tr><th scope="row">合计</th>{columnTotals.map((total, index) => <td key={index}>{number.format(total)}</td>)}<td>{number.format(rows.length)}</td></tr></tfoot>
   </table></div>;
 }
 
 function AlertStandard() {
-  return <aside className="analysis-standard-panel"><h3>警报标准</h3><table className="latest-standard-table"><thead><tr><th>留存率</th><th>静态月数</th><th>警报级别</th><th>风险度</th></tr></thead><tbody>{retentionRows.map((retention, index) => <tr key={retention} className={`standard-level-${latestAlertLevels[index]}`}><td>{retention}</td><td>{ageColumns[index]}</td><td>{alertLevelLabel(latestAlertLevels[index])}</td><td>{configuredAlertLevels[index].severity}</td></tr>)}</tbody></table><p className="analysis-standard-note">新增静态物料前2个月为缓冲期，从第3个月开始计算；开发新品、开发特款从预计打样完成时间后开始计算静态月数。留存率与静态月数跨区间时按风险较高的警报级别展示。</p></aside>;
+  return <aside className="analysis-standard-panel" aria-label="警报标准">
+    <h3>警报标准</h3>
+    <table className="latest-standard-table">
+      <thead><tr><th>留存率</th><th>静态月数</th><th>警报级别</th><th>风险度</th></tr></thead>
+      <tbody>{retentionRows.map((retention, index) => {
+        const level = alertLevels[index];
+        return <tr key={retention} className={'standard-level-' + level}>
+          <td>{retention}</td>
+          <td>{ageColumns[index]}</td>
+          <td>{alertLevelLabel(level)}</td>
+          <td>{configuredAlertLevels[index].severity}</td>
+        </tr>;
+      })}</tbody>
+    </table>
+    <p className="analysis-standard-note">新增静态物料前2个月为缓冲期，从第3个月开始计算。开发新品、开发特款按预计打样完成时间起算，跨区间时按风险较高的级别展示。</p>
+  </aside>;
+}
+
+function RetentionAlertStandard() {
+  return <aside className="analysis-standard-panel retention-standard-panel" aria-label="留用警报标准">
+    <h3>警报标准</h3>
+    {retentionPlans.map(plan => <section key={plan.name}>
+      <h4>{plan.name}</h4>
+      <table>
+        <thead><tr><th>静态月数</th><th>警报级别</th><th>严重度</th></tr></thead>
+        <tbody>
+          <tr><td>≤{plan.maxMonths}个月</td><td>—</td><td>正常</td></tr>
+          <tr className="standard-level-1"><td>&gt;{plan.maxMonths}个月</td><td>1级</td><td>高危</td></tr>
+        </tbody>
+      </table>
+    </section>)}
+  </aside>;
 }
 
 type StaticMaterialProps = { embedded?: boolean };
 
 export default function StaticMaterialTrackingAnalysis({ embedded = false }: StaticMaterialProps) {
-  const [view, setView] = useState<ViewId>('overview');
-  const [draft, setDraft] = useState<FilterState>(blankFilters);
-  const [applied, setApplied] = useState<FilterState>(blankFilters);
-  const [matrixDev, setMatrixDev] = useState<DevType | '全部'>('全部');
+  const [view, setView] = useState<'overview' | 'alerts' | 'details'>('alerts');
+  const [scope, setScope] = useState<AlertScope>('retention');
+  const [draft, setDraft] = useState<Filters>(blankFilters);
+  const [applied, setApplied] = useState<Filters>(blankFilters);
+  const [detail, setDetail] = useState<{ rows: AnalysisRow[]; context: string } | null>(null);
   const [drawerRow, setDrawerRow] = useState<MaterialRow | null>(null);
   const [columnMenu, setColumnMenu] = useState(false);
   const [retentionMenu, setRetentionMenu] = useState(false);
   const [visibleColumns, setVisibleColumns] = useState(() => new Set(columns.map(([key]) => key)));
   const [page, setPage] = useState(1);
   const [toast, setToast] = useState('');
-  const [hoveredSegment, setHoveredSegment] = useState<{ name: string; level: number; value: number; total: number } | null>(null);
-  const [chartAlertLevel, setChartAlertLevel] = useState<number | ''>('');
-  const [tooltipPosition, setTooltipPosition] = useState({ left: 0, top: 0 });
-  const [trendMode, setTrendMode] = useState<'unprocessed' | 'submitted' | 'completed'>('unprocessed');
-  const [analysisMode, setAnalysisMode] = useState<'alert' | 'plan'>('alert');
-  const [analysisPlan, setAnalysisPlan] = useState('生产留用');
   const [analysisMenuOpen, setAnalysisMenuOpen] = useState(false);
   const [reportMenuOpen, setReportMenuOpen] = useState(false);
 
-  const updateDraft = (key: keyof FilterState, value: string) => setDraft((current) => ({ ...current, [key]: value } as FilterState));
-  const toggleRetention = (value: string) => setDraft((current) => ({ ...current, retention: current.retention.includes(value) ? current.retention.filter((item) => item !== value) : [...current.retention, value] }));
-  const showToast = (message: string) => { setToast(message); window.setTimeout(() => setToast(''), 2200); };
-
-  const filteredRows = useMemo(() => normalizedMaterials.filter((row) => {
-    const keyword = applied.keyword.trim().toLowerCase();
-    return (!applied.dev || row.dev === applied.dev)
-      && (!applied.factory || materialFactory(row) === applied.factory)
-      && (!applied.alert || String(calculateAlertLevel(row)) === applied.alert)
-      && (!applied.plan || row.plan === applied.plan)
-      && (!applied.age || staticMonthBand(effectiveStaticMonths(row)) === applied.age)
-      && (!applied.retention.length || applied.retention.includes(row.retention))       && (!keyword || (row.code + row.name + row.warehouse + row.reason).toLowerCase().includes(keyword));
-  }), [applied]);
-
-  const estimatedTotal = useMemo(() => {
-    let value = 2111;
-    if (applied.factory) value *= (factoryStats.find((item) => item.name === applied.factory)?.value || 0) / 2111;
-    if (applied.dev) value *= (devStats.find((item) => item.name === applied.dev)?.value || 0) / 2111;
-    if (applied.alert) value *= (alertStats.find((item) => String(item.level) === applied.alert)?.value || 0) / 2111;
-    if (applied.plan) value *= (planStats.find((item) => item.name === applied.plan)?.value || 0) / 2111;
-    if (applied.age || applied.retention.length || applied.keyword) value = filteredRows.length ? Math.max(filteredRows.length, Math.round(value * 0.08)) : 0;
-    return Math.round(value);
-  }, [applied, filteredRows.length]);
-
+  const isRetention = scope === 'retention';
+  const plans = view === 'alerts'
+    ? isRetention ? retentionPlans.map(rule => rule.name) : otherPlans
+    : [...new Set(normalizedMaterials.map(row => row.plan))];
+  const filterScope: AlertScope = view === 'alerts' ? scope : findRetentionPlan(draft.plan) ? 'retention' : 'other';
+  const shownLevels = isRetention ? [1, 6] : [1, 2, 3, 6];
+  const matchingRows = useMemo(() => normalizedMaterials.filter(row =>
+    (!applied.factory || row.factoryName === applied.factory)
+    && (!applied.plan || row.plan === applied.plan)
+    && (!applied.age || row.age === applied.age)
+    && (!applied.retention.length || applied.retention.includes(retentionRows[row.retentionBand]))
+  ), [applied]);
+  const alertRows = normalizedMaterials.filter(row =>
+    (!applied.factory || row.factoryName === applied.factory)
+    && (!applied.plan || row.plan === applied.plan)
+    && (!applied.age || row.age === applied.age)
+    && (scope === 'retention' || !applied.retention.length || applied.retention.includes(retentionRows[row.retentionBand]))
+  );
+  const filteredRows = alertRows.filter(row => Boolean(findRetentionPlan(row.plan)) === (scope === 'retention'));
+  const retentionPlanTotals = retentionPlans.map(plan => {
+    const rows = filteredRows.filter(row => row.plan === plan.name);
+    return {
+      ...plan,
+      total: rows.length,
+      normal: rows.filter(row => row.ageMonths <= plan.maxMonths).length,
+      highRisk: rows.filter(row => row.ageMonths > plan.maxMonths).length,
+    };
+  });
+  const retentionTableRows = departmentGroups.flatMap(group => retentionPlans
+    .filter(rule => !applied.plan || rule.name === applied.plan)
+    .map(rule => {
+      const rows = filteredRows.filter(row => (!group.dev || row.dev === group.dev) && row.plan === rule.name);
+      const normal = rows.filter(row => row.ageMonths <= rule.maxMonths);
+      const highRisk = rows.filter(row => row.ageMonths > rule.maxMonths);
+      return { department: group.title, plan: rule.name, rule, rows, normal, highRisk };
+    }));
+  const otherPlanColumns = [...new Set(matchingRows
+    .filter(row => !findRetentionPlan(row.plan))
+    .map(row => row.plan))];
+  const overviewPlanColumns = [...new Set(normalizedMaterials.map(row => row.plan))].map(name => ({ name }));
+  const overviewDepartments = departmentGroups.map(group => {
+    const rows = matchingRows.filter(row => !group.dev || row.dev === group.dev);
+    const alertRows = [1, 2, 3, 6].map(level => ({
+      level,
+      counts: overviewPlanColumns.map(plan => rows.filter(row => row.alert === level && row.plan === plan.name).length),
+    }));
+    const totals = overviewPlanColumns.map(plan => rows.filter(row => row.plan === plan.name).length);
+    return { ...group, rows, alertRows, totals, total: rows.length };
+  });
   const pageSize = 6;
-  const pageCount = Math.max(1, Math.ceil(filteredRows.length / pageSize));
-  const pageRows = filteredRows.slice((page - 1) * pageSize, page * pageSize);
-  const overviewKey = (applied.dev || '全部') as keyof typeof planAlertByDev;
-  const overviewData = planAlertByDev[overviewKey];
-  const retentionSelectionIndices = applied.retention.length ? applied.retention.map((item) => retentionRows.indexOf(item)).filter((index) => index >= 0) : retentionRows.map((_, index) => index);
-  const normalizedRetentionIndices = retentionSelectionIndices.length ? retentionSelectionIndices : retentionRows.map((_, index) => index);
-  const retentionRangeStart = Math.min(...normalizedRetentionIndices);
-  const retentionRangeEnd = Math.min(retentionRows.length - 1, Math.max(...normalizedRetentionIndices));
-  const retentionStartNumbers = retentionRows[retentionRangeStart]?.match(/\d+/g)?.map(Number) || [0];
-  const retentionEndNumbers = (retentionRows[retentionRangeEnd] || '').match(/\d+/g)?.map(Number) || [100];  const retentionRangeText = String(retentionRangeStart === 0 ? 0 : retentionStartNumbers[0]) + "%~" + String(retentionEndNumbers[retentionEndNumbers.length - 1]) + "%";
-  const retentionRangeValues = retentionRows.slice(retentionRangeStart, retentionRangeEnd + 1);
-  const retentionRangeMatrices = applied.dev ? [alertMatrices[applied.dev as DevType]] : Object.values(alertMatrices);
-  const retentionRangeTotal = retentionRangeMatrices.reduce((matrixSum, matrix) => matrixSum + matrix.values.slice(retentionRangeStart, retentionRangeEnd + 1).reduce((rowSum, row) => rowSum + row.reduce((sum, value) => sum + value, 0), 0), 0);
-  const matrixScope = applied.dev ? [alertMatrices[applied.dev as DevType]] : Object.values(alertMatrices);
-  const matrixTotal = matrixScope.reduce((sum, matrix) => sum + matrix.values.flat().reduce((rowSum, value) => rowSum + value, 0), 0);
-  const ageIndex = applied.age ? ageColumns.indexOf(applied.age) : -1;
-  const ageRatio = ageIndex >= 0 ? matrixScope.reduce((sum, matrix) => sum + matrix.values.reduce((rowSum, row) => rowSum + row[ageIndex], 0), 0) / matrixTotal : 1;
-  const retentionRatio = applied.retention.length ? retentionRangeTotal / matrixTotal : 1;
-  const factoryRatio = applied.factory ? (factoryStats.find((item) => item.name === applied.factory)?.value || 0) / 2111 : 1;
-  const keywordRatio = applied.keyword.trim() ? .58 : 1;
-  const secondaryRatio = ageRatio * retentionRatio * factoryRatio * keywordRatio;
-  const overviewTableRatio = (dev: DevType | '全部') => {
-    const matrices = dev === '全部' ? Object.values(alertMatrices) : [alertMatrices[dev]];
-    const matrixTotal = matrices.reduce((sum, matrix) => sum + matrix.values.flat().reduce((rowSum, value) => rowSum + value, 0), 0);
-    const matchedTotal = matrices.reduce((sum, matrix) => sum + matrix.values.reduce((rowSum, row, retentionIndex) => rowSum + row.reduce((valueSum, value, ageIndex) => {
-      const matchesRetention = !applied.retention.length || applied.retention.includes(retentionRows[retentionIndex]);
-      const matchesAge = !applied.age || ageColumns[ageIndex] === applied.age;
-      return valueSum + (matchesRetention && matchesAge ? value : 0);
-    }, 0), 0), 0);
-    return matrixTotal ? (matchedTotal / matrixTotal) * factoryRatio : 0;
+  const detailRows = detail?.rows ?? matchingRows;
+  const pageCount = Math.max(1, Math.ceil(detailRows.length / pageSize));
+  const pageRows = detailRows.slice((page - 1) * pageSize, page * pageSize);
+
+  const switchScope = (next: AlertScope) => {
+    if (next === scope) return;
+    setScope(next);
+    setDraft(current => ({ ...current, age: '', plan: '' }));
+    setApplied(current => ({ ...current, age: '', plan: '' }));
+    setRetentionMenu(false);
+    setDetail(null);
+    setView('alerts');
   };
-  const visibleAlertDescriptors = alertStats.filter((item) => !applied.alert || String(item.level) === applied.alert);
-  const chartRows = overviewData.rows.filter((row) => !applied.plan || row.name === applied.plan).map((row) => {
-    const alerts = row.alerts.map((value, index) => visibleAlertDescriptors.some((item) => item.level === alertStats[index].level) ? Math.round(value * secondaryRatio) : 0);
-    return { name: row.name, alerts, total: alerts.reduce((sum, value) => sum + value, 0) };
-  });
-  const filteredTotal = chartRows.reduce((sum, row) => sum + row.total, 0);
-  const chartMax = Math.max(...chartRows.map((row) => row.total), 1);
-  // The legend filters only this chart's rendered bars; global metrics keep their existing scope.
-  const chartVisibleAlertDescriptors = visibleAlertDescriptors.filter((item) => chartAlertLevel === '' || item.level === chartAlertLevel);
-  const chartDisplayRows = chartRows.map((row) => { const alerts = row.alerts.map((value, index) => chartVisibleAlertDescriptors.some((item) => item.level === alertStats[index].level) ? value : 0); return { ...row, alerts, total: alerts.reduce((sum, value) => sum + value, 0) }; });
-  const chartDisplayTotal = chartDisplayRows.reduce((sum, row) => sum + row.total, 0);
-  const chartDisplayMax = Math.max(...chartDisplayRows.map((row) => row.total), 1);
-  const activeAlert = alertStats.find((item) => String(item.level) === applied.alert) || alertStats[0];
-  const activeAlertIndex = alertStats.findIndex((item) => item.level === activeAlert.level);
-  const alertMetricTotal = chartRows.reduce((sum, row) => sum + row.alerts[activeAlertIndex], 0);
-  const highAgeIndex = ageColumns.indexOf('10个月以上');
-  const highAgeRatio = matrixScope.reduce((sum, matrix) => sum + matrix.values.reduce((rowSum, row) => rowSum + row[highAgeIndex], 0), 0) / matrixTotal;
-  const ageMetricTotal = applied.age ? filteredTotal : Math.round(filteredTotal * highAgeRatio);
-  const retentionMetricTotal = applied.retention.length ? filteredTotal : Math.round(filteredTotal * (retentionRangeTotal / matrixTotal));
-  const activePlan = applied.plan || '生产留用';
-  const overviewContext = applied.dev || '全部开发类型' ;
-  const planMetricTotal = chartRows.find((row) => row.name === activePlan)?.total || 0;
-  const zeroStockTotal = Math.round(filteredTotal * 141 / 2111);
-  const unprocessedTotal = Math.max(0, filteredTotal - zeroStockTotal);
-  const trendData = useMemo(() => {
-    const factors = [0.970, 0.976, 0.982, 0.988, 0.994, 1];
-    const submittedCurrentMonth = filteredRows.filter((row) => row.staleDate.startsWith('2026/6/')).length;
-    const submitted = [Math.max(0, submittedCurrentMonth - 2), Math.max(0, submittedCurrentMonth - 2), Math.max(0, submittedCurrentMonth - 1), Math.max(0, submittedCurrentMonth - 1), submittedCurrentMonth, submittedCurrentMonth];
-    const completed = [96, 102, 108, 115, 121, 128].map((value) => Math.round(value * filteredTotal / 2111));
-    return ['2026/01', '2026/02', '2026/03', '2026/04', '2026/05', '2026/06'].map((month, index) => ({ month, unprocessed: Math.round(unprocessedTotal * factors[index]), submitted: submitted[index], completed: completed[index] }));
-  }, [filteredRows, filteredTotal, unprocessedTotal]);
-  const activeTrendData = trendData.map((item) => ({ month: item.month, value: trendMode === 'unprocessed' ? item.unprocessed : trendMode === 'submitted' ? item.submitted : item.completed }));
-  const trendMax = Math.max(...activeTrendData.map((item) => item.value), 1);
-  const trendMeta = trendMode === 'unprocessed'
-    ? { title: '每月待处理数量趋势', description: '总量扣除库存为 0 的材料项数，前 5 个月为小幅模拟趋势', legend: '未处理完材料项数' }
-    : trendMode === 'submitted'
-      ? { title: '每月新提出数量趋势', description: '按材料呆滞提出时间统计，6 月按当前筛选结果计把', legend: '当月新提出数量' }
-      : { title: '每月处理完成数量趋势', description: '当月将现库存数量处理为 0 的材料项数，当前为模拟数据', legend: '当月处理完成数量（模拟）' };
-  const aggregateMatrix = (matrices: Record<DevType, Matrix>): Matrix => ({ rows: retentionRows, columns: ageColumns, values: retentionRows.map((_, rowIndex) => ageColumns.map((_, columnIndex) => devStats.reduce((sum, item) => sum + matrices[item.name].values[rowIndex][columnIndex], 0))) });
-  const matrixDevScope = ((applied.dev as DevType) || matrixDev) as DevType | '全部';
-  const projectMatrix = (matrix: Matrix, dev: DevType | '全部', afterSales = false, alertFilter = applied.alert, planFilter = applied.plan): Matrix => {
-    const planData = planAlertByDev[dev];
-    const analysisPage = view === 'alerts' || view === 'plans';
-    const activeAge = analysisPage ? '' : applied.age;
-    const activeRetention = analysisPage ? [] : applied.retention;
-    const planRow = planFilter ? planData.rows.find((row) => row.name === planFilter) : null;
-    const planRatio = afterSales ? (planFilter && planFilter !== '售后留用' ? 0 : 1) : (planRow ? planRow.total / planData.total : planFilter ? 0 : 1);
-    const alertIndex = alertStats.findIndex((item) => String(item.level) === alertFilter);
-    const alertRatio = alertIndex >= 0 ? planData.rows.reduce((sum, row) => sum + row.alerts[alertIndex], 0) / planData.total : 1;
-    const scale = planRatio * alertRatio * factoryRatio * (applied.keyword.trim() ? .58 : 1);
-    return { ...matrix, values: matrix.values.map((row, rowIndex) => row.map((value, columnIndex) => {
-      if (activeRetention.length && !activeRetention.includes(retentionRows[rowIndex])) return 0;
-      if (activeAge && ageColumns[columnIndex] !== activeAge) return 0;
-      return Math.round(value * scale);
-    })) };
-  };
-  const analysisMatrixGroups = overviewTableGroups.map((group) => {
-    const dev = group.key as DevType | '全部';
-    const source = dev === '全部' ? aggregateMatrix(alertMatrices) : alertMatrices[dev];
-    const baseMatrix = projectMatrix(source, dev, false, '', '');
-    const matrix = baseMatrix;
-    const planMatrix = projectMatrix(source, dev, false, '', analysisPlan);
-    const displayMatrix = analysisPlan ? planMatrix : matrix;
-    return { ...group, dev, baseMatrix, matrix: displayMatrix, total: displayMatrix.values.flat().reduce((sum, value) => sum + value, 0) };
-  });
-  const planMatrixGroups = overviewTableGroups.map((group) => {
-    const dev = group.key as DevType | '全部';
-    const source = dev === '全部' ? aggregateMatrix(alertMatrices) : alertMatrices[dev];
-    const baseMatrix = projectMatrix(source, dev, false, '', '');
-    const matrix = projectMatrix(source, dev, false, '', analysisPlan);
-    return { ...group, dev, baseMatrix, matrix, total: matrix.values.flat().reduce((sum, value) => sum + value, 0) };
-  });
-  const allAnalysisGroup = analysisMatrixGroups.find((group) => group.key === '全部') || analysisMatrixGroups[0];
-  const allPlanGroup = planMatrixGroups.find((group) => group.key === '全部') || planMatrixGroups[0];
-  const analysisAlertButtonTotals = [{ level: '' as const, label: '全部', value: allAnalysisGroup.baseMatrix.values.flat().reduce((sum, value) => sum + value, 0) }, ...alertStats.map((item) => ({ level: item.level, label: `${alertLevelLabel(item.level)} ${item.name}`, value: allAnalysisGroup.baseMatrix.values.reduce((sum, row, retentionIndex) => sum + row.reduce((rowSum, value, ageIndex) => rowSum + (alertLevelForCell(retentionIndex, ageIndex) === item.level ? value : 0), 0), 0) }))];
-  const analysisPlanButtonTotals = [{ name: '', label: '全部处理方案', value: allPlanGroup.baseMatrix.values.flat().reduce((sum, value) => sum + value, 0) }, ...planStats.map((plan) => { const source = planAlertByDev['全部']; const planTotal = source.rows.find((row) => row.name === plan.name)?.total || 0; const matrixTotal = allPlanGroup.baseMatrix.values.flat().reduce((sum, value) => sum + value, 0); return { name: plan.name, label: plan.name, value: Math.round(matrixTotal * (planTotal / source.total)) }; })];
-  const linkedAlertMatrix = projectMatrix(matrixDevScope === '全部' ? aggregateMatrix(alertMatrices) : alertMatrices[matrixDevScope], matrixDevScope);
-  const linkedAfterMatrix = projectMatrix(matrixDevScope === '全部' ? aggregateMatrix(afterMatrices) : afterMatrices[matrixDevScope], matrixDevScope, true);
-  const matrixDevOptions: Array<{ name: DevType | '全部'; value: number }> = [
-    { name: '全部', value: projectMatrix(aggregateMatrix(alertMatrices), '全部').values.flat().reduce((sum, value) => sum + value, 0) },
-    ...devStats.map((item) => ({ name: item.name, value: projectMatrix(alertMatrices[item.name], item.name).values.flat().reduce((sum, value) => sum + value, 0) })),
-  ];
-  const linkedAlertMatrixTotal = linkedAlertMatrix.values.flat().reduce((sum, value) => sum + value, 0);
-  const linkedAfterMatrixTotal = linkedAfterMatrix.values.flat().reduce((sum, value) => sum + value, 0);
-  const linkedAlertTotals = alertStats.map((_, index) => chartRows.reduce((sum, row) => sum + row.alerts[index], 0));
-  const linkedAfterSalesTotal = chartRows.find((row) => row.name === '售后留用')?.total || 0;
-  const linkedAfterSalesByDev = devStats.map((item) => ({ name: item.name, value: projectMatrix(afterMatrices[item.name], item.name, true).values.flat().reduce((sum, value) => sum + value, 0) }));
-  const analysisAlertOptions = alertStats.map((item) => {
-    const value = applied.alert && applied.alert !== String(item.level) ? 0 : projectMatrix(matrixDevScope === '全部' ? aggregateMatrix(alertMatrices) : alertMatrices[matrixDevScope], matrixDevScope, false, String(item.level)).values.flat().reduce((sum, matrixValue) => sum + matrixValue, 0);
-    return { ...item, value };
-  });
-  const analysisPlanOptions = overviewData.rows.map((row) => {
-    const value = applied.plan && applied.plan !== row.name ? 0 : projectMatrix(matrixDevScope === '全部' ? aggregateMatrix(alertMatrices) : alertMatrices[matrixDevScope], matrixDevScope, false, applied.alert, row.name).values.flat().reduce((sum, matrixValue) => sum + matrixValue, 0);
-    return { name: row.name, value, color: planStats.find((item) => item.name === row.name)?.color || '#168b72' };
-  });
-  const applyAnalysisFilter = (key: 'alert' | 'plan', value: string) => {
-    const filters = { ...applied, [key]: value };
-    setDraft(filters);
-    setApplied(filters);
+
+  const openDetails = (rows: AnalysisRow[], context: string) => {
+    setRetentionMenu(false);
+    setColumnMenu(false);
     setPage(1);
+    setDetail({ rows, context });
+    setView('details');
   };
-  const selectMatrixDev = (name: DevType | '全部') => { const dev = name === '全部' ? '' : name; const filters = { ...applied, dev }; setMatrixDev(name); setDraft(filters); setApplied(filters); setPage(1); };
-  const runSearch = () => { setApplied({ ...draft }); setMatrixDev((draft.dev as DevType) || '全部'); setRetentionMenu(false); setPage(1); showToast('查询完成，分析口径已更新'); };
-  const reset = () => { setDraft(blankFilters); setApplied(blankFilters); setMatrixDev('全部'); setAnalysisPlan('生产留用'); setPage(1); showToast('复制物料编码'); };
-  const drillDown = (next: Partial<FilterState>) => { const filters = { ...blankFilters, ...next }; setDraft(filters); setApplied(filters); setPage(1); setView('details'); };
-  const openOverviewDetails = (dev: DevType | '全部', next: Partial<FilterState> = {}) => { const filters = { ...applied, dev: dev === '全部' ? '' : dev, ...next }; setDraft(filters); setApplied(filters); setPage(1); setView('details'); };
-  const matrixDrill = (retention: string, age: string, plan = '') => { const filters: FilterState = { ...applied, dev: matrixDevScope === '全部' ? '' : matrixDevScope, retention: [retention], age, plan: plan || applied.plan }; setDraft(filters); setApplied(filters); setPage(1); setView('details'); };
-  const toggleColumn = (key: string) => setVisibleColumns((current) => { const next = new Set(current); next.has(key) ? next.delete(key) : next.add(key); return next; });
+
+  const closeDetails = () => {
+    setColumnMenu(false);
+    setDetail(null);
+    setPage(1);
+    setView('alerts');
+  };
+  const toggleRetention = (value: string) => setDraft(current => ({
+    ...current, retention: current.retention.includes(value)
+      ? current.retention.filter(item => item !== value) : [...current.retention, value],
+  }));
+  const showToast = (message: string) => { setToast(message); window.setTimeout(() => setToast(''), 2200); };
+  const toggleColumn = (key: typeof columns[number][0]) => setVisibleColumns(current => {
+    const next = new Set(current);
+    if (next.has(key)) {
+      if (next.size > 1) next.delete(key);
+    } else {
+      next.add(key);
+    }
+    return next;
+  });
 
   return <div className={'ioc-shell material-analysis ' + (embedded ? 'material-analysis-embedded' : '')}>
     <header className="topbar">
@@ -541,83 +401,140 @@ export default function StaticMaterialTrackingAnalysis({ embedded = false }: Sta
         <div className="tabbar"><span className="tab-close"><X size={14}/></span><span className="active-tab">静态材料处理跟踪分析<X size={12} /></span></div>
         <div className="analysis-content">
 
-          <section className={`filter-strip ${view === 'details' ? 'details-filter-strip' : ''} ${view === 'alerts' || view === 'plans' ? 'analysis-filter-strip' : ''}`} aria-label="全局筛选">
-            <label><span>工厂</span><select value={draft.factory} onChange={(event) => updateDraft('factory', event.target.value)}><option value="">全部</option>{factoryStats.map((item) => <option key={item.name}>{item.name}</option>)}</select></label>
-            {view === 'details' && <><label><span>开发类型</span><select value={draft.dev} onChange={(event) => updateDraft('dev', event.target.value)}><option value="">全部</option>{devStats.map((item) => <option key={item.name}>{item.name}</option>)}</select></label><label><span>警报级别</span><select value={draft.alert} onChange={(event) => updateDraft('alert', event.target.value)}><option value="">全部</option>{alertStats.map((item) => <option value={item.level} key={item.level}>{alertLevelLabel(item.level)} · {item.name}</option>)}</select></label><label><span>处理方案</span><select value={draft.plan} onChange={(event) => updateDraft('plan', event.target.value)}><option value="">全部</option>{planStats.map((item) => <option key={item.name}>{item.name}</option>)}</select></label></>}
-            <label><span>静态月数</span><select value={draft.age} onChange={(event) => updateDraft('age', event.target.value)}><option value="">全部</option>{ageColumns.map((item) => <option key={item}>{item}</option>)}</select></label>
-            <div className="filter-field retention-filter"><span>留存率</span><div className="multi-select"><button type="button" className="multi-select-trigger" onClick={() => setRetentionMenu((value) => !value)}>{draft.retention.length ? "已选" + draft.retention.length + "项" : "全部"}<ChevronDown size={13} /></button>{retentionMenu && <div className="multi-select-menu">{retentionRows.map((item) => <label key={item}><input type="checkbox" checked={draft.retention.includes(item)} onChange={() => toggleRetention(item)} /><span>{item}</span></label>)}<button type="button" className="multi-select-clear" onClick={() => setDraft((current) => ({ ...current, retention: [] }))}>清空选择</button></div>}</div></div>
 
-              {view === 'details' && <label className="keyword-field"><span>物料</span><div><Search size={14}/><input value={draft.keyword} onChange={(event) => updateDraft('keyword', event.target.value)} placeholder="编码 / 名称 / 原因" /></div></label>}
-            <div className="filter-buttons"><button type="button" className="text-button" onClick={reset}>重置</button><button type="button" className="primary-button" onClick={runSearch}><Search size={14}/>查询</button></div>
+          <section className="filter-strip analysis-alert-filters" aria-label="全局筛选">
+            <label><span>处理方案</span><select value={draft.plan} onChange={event => {
+              const plan = event.target.value;
+              setDraft(current => ({
+                ...current, plan, age: ageOptions(plan, filterScope, ageColumns).includes(current.age) ? current.age : '',
+              }));
+            }}><option value="">全部</option>{plans.map(plan => <option key={plan}>{plan}</option>)}</select></label>
+            <label><span>工厂</span><select value={draft.factory} onChange={event => setDraft(current => ({ ...current, factory: event.target.value }))}>
+              <option value="">全部</option>{factoryStats.map(item => <option key={item.name}>{item.name}</option>)}
+            </select></label>
+            <label><span>静态月数</span><select value={draft.age} onChange={event => setDraft(current => ({ ...current, age: event.target.value }))}>
+              <option value="">全部</option>{ageOptions(draft.plan, filterScope, ageColumns).map(age => <option key={age}>{age}</option>)}
+            </select></label>
+            {!(view === 'alerts' && isRetention) && <div className="filter-field retention-filter">
+              <span>留存率</span><div className="multi-select">
+                <button type="button" className="multi-select-trigger" aria-label="留存率" aria-expanded={retentionMenu} onClick={() => setRetentionMenu(value => !value)}>
+                  {draft.retention.length ? '已选' + draft.retention.length + '项' : '全部'}<ChevronDown size={13}/>
+                </button>
+                {retentionMenu && <div className="multi-select-menu">
+                  {retentionRows.map(item => <label key={item}><input type="checkbox" checked={draft.retention.includes(item)} onChange={() => toggleRetention(item)}/><span>{item}</span></label>)}
+                  <button type="button" className="multi-select-clear" onClick={() => setDraft(current => ({ ...current, retention: [] }))}>清空选择</button>
+                </div>}
+              </div>
+            </div>}
+            <div className="filter-buttons">
+              <button type="button" className="text-button" onClick={() => {
+                setDraft(blankFilters); setApplied(blankFilters); setRetentionMenu(false); closeDetails();
+              }}>重置</button>
+              <button type="button" className="primary-button" onClick={() => {
+                setApplied(draft); setRetentionMenu(false); closeDetails();
+              }}><Search size={14}/>查询</button>
+            </div>
           </section>
 
-          <div className='view-tabs'><nav>{[["overview", "总览", LayoutDashboard], ["alerts", "警报分析", ShieldAlert], ["plans", "处理方案分析", CircleGauge], ["details", "材料明细", FileSearch]].map(([id, label, Icon]) => <button type='button' key={id as string} className={view === id ? "active" : ""} onClick={() => setView(id as ViewId)}><Icon size={15} />{label as string}</button>)}<span className='view-tabs-meta'>数据口径：最新数据 · 按物料编码计数</span></nav></div>
+          <div className="view-tabs dashboard-view-tabs">
+            <nav aria-label="分析看板页签">
+              <button type="button" className={view === 'overview' ? 'active' : ''} aria-pressed={view === 'overview'} onClick={() => { closeDetails(); setView('overview'); }}><BarChart3 size={15}/>总览</button>
+              <button type="button" className={view === 'alerts' ? 'active' : ''} aria-pressed={view === 'alerts'} onClick={() => { closeDetails(); setView('alerts'); }}><ShieldAlert size={15}/>警报分析</button>
+              <button type="button" className={view === 'details' ? 'active' : ''} aria-pressed={view === 'details'} onClick={() => { setDetail({ rows: matchingRows, context: '当前筛选结果' }); setPage(1); setView('details'); }}><FileSearch size={15}/>明细</button>
+              <span className="view-tabs-meta">数据口径：最新数据 · 按工厂物料编码计数</span>
+            </nav>
+          </div>
 
-          <div className="view-content">
-            {view === 'overview' && <div className="overview-view">
-              <section className="overview-summary" aria-label="总体分析">
-                <header className="overview-summary-header"><div><p>按开发类型汇总静态材料处理状态，数据口径与 Excel 总体分析一致</p></div><span>数据口径：最新数据</span></header>
-                <div className="overview-summary-grid">
-                  {overviewTableGroups.map((group) => {
-                    const data = planAlertByDev[group.key];
-                    const ratio = overviewTableRatio(group.key);
-                    const tableRows = overviewAlertLevels.map((level, levelIndex) => ({ level, values: planStats.map((plan, planIndex) => Math.round((data.rows[planIndex]?.alerts[levelIndex] || 0) * ratio)) }));
-                    const planTotals = planStats.map((_, planIndex) => tableRows.reduce((sum, row) => sum + row.values[planIndex], 0));
-                    const total = planTotals.reduce((sum, value) => sum + value, 0);
-                    return <section className="overview-summary-table" key={group.key}>
-                      <header><strong>{group.label}</strong><span>合计 {number.format(total)}</span></header>
-                      <div className="overview-table-scroll"><table><thead><tr><th>警报级别</th>{planStats.map((plan) => <th key={plan.name}>{plan.name}</th>)}<th>总计</th><th>比重</th></tr></thead><tbody>
-                        {tableRows.map((row) => { const rowTotal = row.values.reduce((sum, value) => sum + value, 0); return <tr className={`overview-alert-row level-row-${row.level}`} key={row.level}><th><span className={`overview-level level-${row.level}`}>{alertLevelLabel(row.level)}</span></th>{row.values.map((value, planIndex) => <td key={planStats[planIndex].name}><button type="button" onClick={() => openOverviewDetails(group.key, { alert: String(row.level), plan: planStats[planIndex].name })}>{number.format(value)}</button></td>)}<td className="overview-total"><button type="button" onClick={() => openOverviewDetails(group.key, { alert: String(row.level), plan: '' })}>{number.format(rowTotal)}</button></td><td>{total ? ((rowTotal / total) * 100).toFixed(1) : '0.0'}%</td></tr>; })}
-                        <tr className="overview-grand-total"><th>合计</th>{planStats.map((plan, planIndex) => <td key={plan.name}><button type="button" onClick={() => openOverviewDetails(group.key, { alert: '', plan: plan.name })}>{number.format(planTotals[planIndex])}</button></td>)}<td><button type="button" onClick={() => openOverviewDetails(group.key, { alert: '', plan: '' })}>{number.format(total)}</button></td><td>100.0%</td></tr>
-                        <tr className="overview-share-row"><th>占比</th>{planStats.map((plan, planIndex) => { const value = planTotals[planIndex]; return <td key={plan.name}>{total ? ((value / total) * 100).toFixed(1) : '0.0'}%</td>; })}<td>-</td><td>-</td></tr>
-                      </tbody></table></div>
+          <div className="view-content alert-view-content">
+            {view === 'overview' && <div className="overview-summary-table-panel">
+              <div className="analysis-alert-summary">
+                <div className="all-alert-summary"><span>物料总数</span><strong>{number.format(matchingRows.length)}</strong></div>
+                {[1, 2, 3, 6].map(level => <div key={level} className={'level-' + level}><span>{alertLevelLabel(level)} {alertSeverity(level)}</span><strong>{number.format(matchingRows.filter(row => row.alert === level).length)}</strong></div>)}
+              </div>
+              <div className="overview-summary-grid">
+                {overviewDepartments.map(group => <section className="overview-summary-table" key={group.dev || 'all'}>
+                  <header><strong>{group.title}</strong><span>物料涉及方案总数 {number.format(group.total)}</span></header>
+                  <div className="overview-table-scroll"><table>
+                    <thead><tr><th>警报级别</th>{overviewPlanColumns.map(plan => <th key={plan.name}>{plan.name}</th>)}<th>总计</th><th>比重</th></tr></thead>
+                    <tbody>
+                      {[6, 3, 2, 1].map(level => {
+                        const row = group.alertRows.find(item => item.level === level)!;
+                        const rowTotal = row.counts.reduce((sum, count) => sum + count, 0);
+                        return <tr className={'overview-alert-row level-row-' + level} key={level}>
+                          <th><span className={'overview-level level-' + level}>{alertLevelLabel(level)}</span></th>
+                          {row.counts.map((count, index) => <td key={overviewPlanColumns[index].name}>{count ? <button type="button" onClick={() => openDetails(group.rows.filter(item => item.alert === level && item.plan === overviewPlanColumns[index].name), `${group.title} · ${alertLevelLabel(level)} · ${overviewPlanColumns[index].name}`)}>{number.format(count)}</button> : 0}</td>)}
+                          <td>{number.format(rowTotal)}</td><td>{group.total ? ((rowTotal / group.total) * 100).toFixed(1) + '%' : '0.0%'}</td>
+                        </tr>;
+                      })}
+                      <tr className="overview-grand-total"><th>合计</th>{group.totals.map((count, index) => <td key={overviewPlanColumns[index].name}>{number.format(count)}</td>)}<td>{number.format(group.total)}</td><td>{group.total ? '100.0%' : '0.0%'}</td></tr>
+                      <tr className="overview-share-row"><th>占比</th>{group.totals.map((count, index) => <td key={overviewPlanColumns[index].name}>{group.total ? ((count / group.total) * 100).toFixed(1) + '%' : '0.0%'}</td>)}<td>-</td><td>-</td></tr>
+                    </tbody>
+                  </table></div>
+                </section>)}
+              </div>
+            </div>}
+
+            {view === 'alerts' && <div className="analysis-grid-view">
+              <div className="analysis-filter-buttons alert-scope-switch" role="group" aria-label="警报分析范围">
+                <button type="button" className={isRetention ? 'active' : ''} aria-pressed={isRetention} onClick={() => switchScope('retention')}>留用</button>
+                <button type="button" className={!isRetention ? 'active' : ''} aria-pressed={!isRetention} onClick={() => switchScope('other')}>其它</button>
+              </div>
+              <div className="analysis-alert-summary" aria-live="polite">
+                <div className="all-alert-summary"><span>全部</span><strong>{number.format(filteredRows.length)}</strong></div>
+                {isRetention
+                  ? retentionPlanTotals.map(plan => <div key={plan.name} className="retention-plan-stat">
+                      <span>{plan.name}</span><strong>{number.format(plan.total)}</strong>
+                      <small><span>正常 {number.format(plan.normal)}</span><span>1级高危 {number.format(plan.highRisk)}</span></small>
+                    </div>)
+                  : shownLevels.map(level => <div key={level} className={'level-' + level}>
+                  <span>{alertLevelLabel(level)} {alertSeverity(level)}</span>
+                  <strong>{number.format(filteredRows.filter(row => row.alert === level).length)}</strong>
+                </div>)}
+              </div>
+              {isRetention ? <div className="analysis-grid-layout">
+                <div className="retention-summary-grid">
+                  {departmentGroups.map(group => {
+                    const rows = retentionTableRows.filter(row => row.department === group.title);
+                    const planCount = rows.find(row => row.plan === retentionPlans[0].name)?.rows.length ?? 0;
+                    const afterSalesCount = rows.find(row => row.plan === retentionPlans[1].name)?.rows.length ?? 0;
+                    return <section className="panel analysis-matrix-card retention-summary-card" key={group.dev || 'all'}>
+                      <header><strong>{group.title}</strong><span>计划留用 {number.format(planCount)}　售后留用 {number.format(afterSalesCount)}</span></header>
+                      <div className="retention-plan-tables">
+                        {retentionPlans.map(plan => {
+                          const row = rows.find(item => item.plan === plan.name);
+                          const normalRows = row?.normal ?? [];
+                          const highRiskRows = row?.highRisk ?? [];
+                          const planTotal = normalRows.length + highRiskRows.length;
+                          return <section className="retention-plan-table" key={plan.name}>
+                            <h4>{plan.name}</h4>
+                            <div className="alert-table-scroll"><table className="alert-summary-table">
+                              <thead><tr><th>警报级别</th><th>静态月数</th><th>物料数量</th></tr></thead>
+                              <tbody>
+                                <tr><td>正常</td><td>≤{plan.maxMonths}个月</td><td>{normalRows.length ? <button type="button" onClick={() => openDetails(normalRows, group.title + ' · ' + plan.name + ' · 正常 · ≤' + plan.maxMonths + '个月')}>{number.format(normalRows.length)}</button> : 0}</td></tr>
+                                <tr className={highRiskRows.length ? 'retention-high-risk' : ''}><td>1级高危</td><td>&gt;{plan.maxMonths}个月</td><td>{highRiskRows.length ? <button type="button" onClick={() => openDetails(highRiskRows, group.title + ' · ' + plan.name + ' · 1级高危 · >' + plan.maxMonths + '个月')}>{number.format(highRiskRows.length)}</button> : 0}</td></tr>
+                              </tbody>
+                              <tfoot><tr className="alert-summary-total"><th colSpan={2}>合计</th><td>{number.format(planTotal)}</td></tr></tfoot>
+                            </table></div>
+                          </section>;
+                        })}
+                      </div>
                     </section>;
                   })}
                 </div>
-              </section>
-              <section className="metric-grid">
-                <button type="button" className="metric-card" onClick={() => setView('details')}><span className="metric-icon total"><Boxes size={19}/></span><span><small>静态材料总项</small><strong>{number.format(filteredTotal)}</strong><em>项</em></span><p>占比：{((filteredTotal / 2111) * 100).toFixed(1)} %</p></button>
-                <button type="button" className="metric-card" onClick={() => { setAnalysisMode('alert'); setView('alerts'); }}><span className="metric-icon"><ShieldAlert size={19}/></span><span><small>{alertLevelLabel(activeAlert.level)} {activeAlert.name}</small><strong>{number.format(alertMetricTotal)}</strong><em>项</em></span><p>占比：{(filteredTotal ? (alertMetricTotal / filteredTotal) * 100 : 0).toFixed(1)} %</p></button>
-                <button type="button" className="metric-card warning" onClick={() => { setAnalysisMode('alert'); setView('alerts'); }}><span className="metric-icon"><AlertTriangle size={19}/></span><span><small>{applied.age || '10个月以上'}</small><strong>{number.format(ageMetricTotal)}</strong><em>项</em></span><p>占比：{(filteredTotal ? (ageMetricTotal / filteredTotal) * 100 : 0).toFixed(1)} %</p></button>
-                <button type="button" className="metric-card retention" onClick={() => { setAnalysisMode('alert'); setView('alerts'); }}><span className="metric-icon"><SlidersHorizontal size={19}/></span><span><small>留存率（{retentionRangeText}）</small><strong>{number.format(retentionMetricTotal)}</strong><em>项</em></span><p>占比：{(filteredTotal ? (retentionMetricTotal / filteredTotal) * 100 : 0).toFixed(1)} %</p></button>
-                <button type="button" className="metric-card service" onClick={() => setView('plans')}><span className="metric-icon"><CircleGauge size={19}/></span><span><small>{activePlan}</small><strong>{number.format(planMetricTotal)}</strong><em>项</em></span><p>占比：{(filteredTotal ? (planMetricTotal / filteredTotal) * 100 : 0).toFixed(1)} %</p></button>
-              </section>
-              <div className="overview-panels">
-                <section className="panel plan-alert-panel">
-                  <header><div><h2>处理方案与警报等级结构</h2><p>柱高表示对应处理方案材料项数，颜色表示警报等级构成</p></div><div className="alert-legend"><button type="button" className={`alert-legend-all ${chartAlertLevel === '' ? 'selected' : ''}`} onClick={() => setChartAlertLevel('')}><i/><span>全部</span><strong>{number.format(filteredTotal)}</strong></button>{alertStats.map((item) => { const index = alertStats.findIndex((stat) => stat.level === item.level); const total = chartRows.reduce((sum, row) => sum + row.alerts[index], 0); return <button type="button" key={item.level} className={chartAlertLevel === item.level ? 'selected' : ''} onClick={() => setChartAlertLevel(item.level)}><i style={{background:item.color}}/><span>{alertLevelLabel(item.level)} {item.name}</span><strong>{number.format(total)}</strong></button>; })}</div></header>
-                  <div className="plan-column-chart">
-                    <div className="chart-guide-lines" aria-hidden="true"><i/><i/><i/><i/></div>
-                    <div className="plan-columns">{chartDisplayRows.map((row) => {
-                      const share = chartDisplayTotal ? (row.total / chartDisplayTotal) * 100 : 0;
-                      const height = (row.total / chartDisplayMax) * 100;
-                      return <div className="plan-column" key={row.name}>
-                        <div className="plan-column-stage" style={{ zIndex: hoveredSegment?.name === row.name ? 100 : 1 }}>
-                          <div className="plan-column-topline" style={{ bottom: `min(${height}%, calc(100% - 20px))` }}><button type="button" className="plan-column-total" onClick={() => undefined}>{number.format(row.total)}</button><span className="plan-column-share">{share.toFixed(1)}%</span></div>
-                          <div className="plan-column-bar" style={{ height: `${height}%` }} onMouseLeave={() => setHoveredSegment(null)}>{chartVisibleAlertDescriptors.map((item) => { const index = alertStats.findIndex((stat) => stat.level === item.level); const value = row.alerts[index]; return value > 0 && <button type="button" key={item.level} style={{ height: `${row.total ? (value / row.total) * 100 : 0}%`, background: item.color }} onClick={() => undefined} onMouseEnter={(event) => { const rect = event.currentTarget.getBoundingClientRect(); setHoveredSegment({ name: row.name, level: item.level, value, total: row.total }); setTooltipPosition({ left: Math.min(rect.right + 10, window.innerWidth - 190), top: Math.max(8, rect.top + rect.height / 2 - 44) }); }}><span className="plan-segment-tooltip" role="tooltip" style={{ display: "none" }}><strong>{row.name} · {alertLevelLabel(item.level)} {item.name}</strong><span>数量：{number.format(value)} 项</span><span>占方案：{((value / row.total) * 100).toFixed(1)}%</span><span>占全部：{(chartDisplayTotal ? (value / chartDisplayTotal) * 100 : 0).toFixed(1)}%</span></span></button>; })}</div>
-                        </div>
-                        <button type="button" className="plan-column-label" onClick={() => undefined}><strong>{row.name}</strong></button>
-                      </div>;
-                    })}</div>
-                    {hoveredSegment && <div className="plan-hover-tooltip" style={{ left: tooltipPosition.left, top: tooltipPosition.top }}><strong>{hoveredSegment.name} · {alertLevelLabel(hoveredSegment.level)}</strong><span>数量：{number.format(hoveredSegment.value)} 项</span><span>占方案：{((hoveredSegment.value / hoveredSegment.total) * 100).toFixed(1)}%</span><span>占全部：{(filteredTotal ? (hoveredSegment.value / filteredTotal) * 100 : 0).toFixed(1)}%</span></div>}
-                  </div>                  <footer><span>合计 {number.format(filteredTotal)} 项</span><em>点击柱体、方案名称或警报图例可查看对应材料明细</em></footer>
-                </section>
-                <section className="panel trend-panel">
-                  <header><div><h2>{trendMeta.title}</h2><p>{trendMeta.description}</p></div><div className="trend-tabs" role="tablist" aria-label="趋势指标切换">{[{ id: 'unprocessed', label: '每月待处理数量趋势' }, { id: 'submitted', label: '每月新提出数量趋势' }, { id: 'completed', label: '每月处理完成数量趋势' }].map((tab) => <button type="button" key={tab.id} role="tab" aria-selected={trendMode === tab.id} className={trendMode === tab.id ? 'active' : ''} onClick={() => setTrendMode(tab.id as 'unprocessed' | 'submitted' | 'completed')}>{tab.label}</button>)}</div></header>
-                  <div className="trend-chart">
-                    <div className="trend-y-labels" aria-hidden="true"><span>{number.format(trendMax)}</span><span>{number.format(Math.round(trendMax * .75))}</span><span>{number.format(Math.round(trendMax * .5))}</span><span>{number.format(Math.round(trendMax * .25))}</span><span>0</span></div>
-                    <svg viewBox="0 0 620 240" role="img" aria-label={trendMeta.title} preserveAspectRatio="none">
-                      {[24,72,120,168,216].map((y) => <line key={y} x1="12" x2="608" y1={y} y2={y} className="trend-grid-line"/>)}
-                      <polyline points={activeTrendData.map((item,index) => `${12 + index * 119.2},${216 - (item.value / trendMax) * 192}`).join(' ')} className={`trend-line trend-line-${trendMode}`}/>
-                      {activeTrendData.map((item,index) => <g key={item.month}><circle cx={12 + index * 119.2} cy={216 - (item.value / trendMax) * 192} r="4" className={`trend-point trend-point-${trendMode}`}><title>{item.month}）{number.format(item.value)} 项</title></circle><text x={12 + index * 119.2} y={Math.max(15, 216 - (item.value / trendMax) * 192 - 12)} className={`trend-value trend-value-${trendMode}`} textAnchor="middle">{number.format(item.value)}</text></g>)}
-                    </svg>
-                    <div className="trend-x-labels">{activeTrendData.map((item) => <span key={item.month}>{item.month}</span>)}</div>
-                  </div>
-                  <footer><span><i className={`trend-dot trend-dot-${trendMode}`}/>{trendMeta.legend}</span><em>单位：项 · 截止 2026 年 6 月</em></footer>
-                </section>              </div>
-            </div>}
-            {(view === 'alerts' || view === 'plans') && <div className="analysis-grid-view">
-              <header className="analysis-grid-header">{view === 'alerts' ? <div className="analysis-alert-summary">{analysisAlertButtonTotals.map((item) => <div key={String(item.level)} className={item.level === '' ? 'all-alert-summary' : `level-${item.level}`}><span>{item.label}</span><strong>{number.format(item.value)}</strong></div>)}</div> : <div className="analysis-filter-buttons">{analysisPlanButtonTotals.map((item) => <button type="button" key={item.name || 'all'} className={analysisPlan === item.name ? 'active' : ''} onClick={() => setAnalysisPlan(item.name)}><span>{item.label}</span><strong>{number.format(item.value)}</strong></button>)}</div>}</header>
-              <div className="analysis-grid-layout"><div className="analysis-matrix-grid">{(view === 'alerts' ? analysisMatrixGroups : planMatrixGroups).map((group) => <section className="panel analysis-matrix-card" key={group.key}><header><strong>{group.label}</strong><span>合计 {number.format(group.total)}</span></header><MatrixView matrix={group.matrix} colorByAlert onSelect={(retention, age, alertLevel) => openOverviewDetails(group.dev, { retention: [retention], age, alert: String(alertLevel), plan: view === 'plans' ? analysisPlan : '' })}/></section>)}</div><AlertStandard/></div>
+                <RetentionAlertStandard/>
+              </div> : <div className="analysis-grid-layout">
+                <div className="analysis-matrix-grid">
+                  {departmentGroups.map(group => {
+                    const groupRows = alertRows.filter(row => !findRetentionPlan(row.plan) && (!group.dev || row.dev === group.dev));
+                    return <section className="panel analysis-matrix-card" key={group.dev || 'all'}>
+                      <header><strong>{group.title}</strong><span>物料总数 {number.format(groupRows.length)}</span></header>
+                      <MatrixView rows={groupRows} ages={ageColumns} groupName={group.title}
+                        onSelect={(selected, context) => openDetails(selected, context)}/>
+                    </section>;
+                  })}
+                </div>
+                <AlertStandard/>
+              </div>}
             </div>}
 
             {view === 'details' && (
@@ -625,10 +542,10 @@ export default function StaticMaterialTrackingAnalysis({ embedded = false }: Sta
                 <section className="detail-toolbar">
                   <div>
                     <strong>材料明细</strong>
-                    <span>共 {number.format(estimatedTotal)} 项</span>
-                    <em>当前表格展示 Excel 代表性脱敏数据</em>
+                    <span>共 {number.format(detailRows.length)} 项</span>
+                    <em>{detail?.context ?? '当前筛选结果'}</em>
                   </div>
-                  <div className="toolbar-actions">
+                  <div className="toolbar-actions"><button type="button" className="ghost-button" onClick={closeDetails}><ChevronLeft size={14}/>返回警报分析</button>
                     <div className="column-control">
                       <button type="button" className="ghost-button" onClick={() => setColumnMenu(!columnMenu)}>
                         <Columns3 size={14}/>列设置
@@ -650,12 +567,12 @@ export default function StaticMaterialTrackingAnalysis({ embedded = false }: Sta
                           <tr key={row.code} onDoubleClick={() => setDrawerRow(row)}>
                             {columns.filter(([key]) => visibleColumns.has(key)).map(([key]) => {
                               const raw = row[key as keyof MaterialRow];
-                              const value = key === 'retention' ? formatRetention(row.stock, row.reported) : typeof raw === 'number' && !['alert','ageMonths'].includes(key) ? number.format(raw) : raw;
+                              const value = typeof raw === 'number' && !['alert','ageMonths'].includes(key) ? number.format(raw) : raw;
                               return <td key={key} title={String(value)}>{key === 'alert' ? <AlertBadge level={Number(raw)}/> : value}</td>;
                             })}
                           </tr>
                         )) : (
-                          <tr><td colSpan={visibleColumns.size} className="empty-state"><FileSearch size={32}/><strong>未找到匹配材料</strong><p>请调整筛选条件后重新查询</p><button type="button" onClick={reset}>重置筛选</button></td></tr>
+                          <tr><td colSpan={visibleColumns.size} className="empty-state"><FileSearch size={32}/><strong>未找到匹配材料</strong><p>请调整筛选条件后重新查询</p><button type="button" onClick={closeDetails}>返回警报分析</button></td></tr>
                         )}
                       </tbody>
                     </table>
@@ -669,28 +586,14 @@ export default function StaticMaterialTrackingAnalysis({ embedded = false }: Sta
                 </section>
               </div>
             )}
+
           </div>
         </div>
       </main>
     </div>
 
     <div className="watermark-layer" aria-hidden="true">{Array.from({length:90},(_,index) => <span key={index}>QY-00260959　王俊励　2026-07-30</span>)}</div>
-    {drawerRow && <div className="drawer-backdrop" onMouseDown={(event) => {if(event.target === event.currentTarget) setDrawerRow(null);}}><aside className="detail-drawer" aria-label="材料详情"><header><div><span>材料详情</span><strong>{drawerRow.code}</strong></div><button type="button" onClick={() => setDrawerRow(null)} aria-label="关闭"><X size={18}/></button></header><section className="drawer-identity"><div><Boxes size={22}/></div><span><strong>{drawerRow.name}</strong><p>{drawerRow.dev} · {drawerRow.category} · {drawerRow.plan}</p></span><AlertBadge level={drawerRow.alert}/></section><section><h3>库存与风险</h3><dl><div><dt>提报呆滞时数据</dt><dd>{number.format(drawerRow.reported)} {drawerRow.unit}</dd></div><div><dt>现库存数量</dt><dd>{number.format(drawerRow.stock)} {drawerRow.unit}</dd></div><div><dt>静态月数</dt><dd>{drawerRow.ageMonths} 个月{drawerRow.age}）</dd></div><div><dt>留存率</dt><dd>{drawerRow.retention}</dd></div><div className="wide"><dt>库存地点</dt><dd>{drawerRow.warehouse}</dd></div></dl></section><section><h3>处置事实</h3><dl><div><dt>静态原因</dt><dd>{drawerRow.reason}</dd></div><div><dt>呆滞提出时间</dt><dd>{drawerRow.staleDate}</dd></div><div className="wide"><dt>处理意见</dt><dd>{drawerRow.suggestion}</dd></div><div className="wide"><dt>材料生产日期</dt><dd>{drawerRow.productionDate}</dd></div></dl></section><footer><button type="button" className="ghost-button" onClick={() => setDrawerRow(null)}>关闭</button><button type="button" className="primary-button" onClick={() => showToast('复制物料编码')}>复制物料编码</button></footer></aside></div>}
+    {drawerRow && <div className="drawer-backdrop" onMouseDown={(event) => {if(event.target === event.currentTarget) setDrawerRow(null);}}><aside className="detail-drawer" aria-label="材料详情"><header><div><span>材料详情</span><strong>{drawerRow.code}</strong></div><button type="button" onClick={() => setDrawerRow(null)} aria-label="关闭"><X size={18}/></button></header><section className="drawer-identity"><div><Boxes size={22}/></div><span><strong>{drawerRow.name}</strong><p>{drawerRow.dev} · {drawerRow.category} · {drawerRow.plan}</p></span><AlertBadge level={drawerRow.alert}/></section><section><h3>库存与风险</h3><dl><div><dt>提报呆滞时数据</dt><dd>{number.format(drawerRow.reported)} {drawerRow.unit}</dd></div><div><dt>现库存数量</dt><dd>{number.format(drawerRow.stock)} {drawerRow.unit}</dd></div><div><dt>静态月数</dt><dd>{drawerRow.ageMonths} 个月（{drawerRow.age}）</dd></div><div><dt>留存率</dt><dd>{drawerRow.retention}</dd></div><div className="wide"><dt>库存地点</dt><dd>{drawerRow.warehouse}</dd></div></dl></section><section><h3>处置事实</h3><dl><div><dt>静态原因</dt><dd>{drawerRow.reason}</dd></div><div><dt>呆滞提出时间</dt><dd>{drawerRow.staleDate}</dd></div><div className="wide"><dt>处理意见</dt><dd>{drawerRow.suggestion}</dd></div><div className="wide"><dt>材料生产日期</dt><dd>{drawerRow.productionDate}</dd></div></dl></section><footer><button type="button" className="ghost-button" onClick={() => setDrawerRow(null)}>关闭</button><button type="button" className="primary-button" onClick={() => showToast('复制物料编码')}>复制物料编码</button></footer></aside></div>}
     {toast && <div className="toast" role="status">{toast}</div>}
   </div>;
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
