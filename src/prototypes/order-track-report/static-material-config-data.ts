@@ -6,9 +6,11 @@ export type AlertConditionBoundary = 'open' | 'closed';
 export type AlertConditionOperator = 'range';
 export type AlertCondition = { operator: AlertConditionOperator; min: number; max: number; minBoundary: AlertConditionBoundary; maxBoundary: AlertConditionBoundary };
 export type AlertLevelConfigItem = { id: number; retention: AlertCondition; staticMonths: AlertCondition; level: string; severity: string };
+export type RetentionAlertConfigItem = { plan: '计划留用' | '售后留用'; maxNormalMonths: number };
 
 export const STATIC_MATERIAL_CONFIG_STORAGE_KEY = 'ioc-static-material-config';
 export const ALERT_LEVEL_CONFIG_STORAGE_KEY = 'ioc-alert-level-config';
+export const RETENTION_ALERT_CONFIG_STORAGE_KEY = 'ioc-retention-alert-config';
 
 const makeItems = (names: string[]): StaticConfigItem[] => names.map((name, index) => ({
   id: index + 1,
@@ -37,6 +39,11 @@ export const defaultAlertLevelConfig: AlertLevelConfigItem[] = [
   { id: 2, retention: { operator: 'range', min: 30, max: 50, minBoundary: 'open', maxBoundary: 'open' }, staticMonths: { operator: 'range', min: 3, max: 6, minBoundary: 'open', maxBoundary: 'open' }, level: '3级', severity: '预警' },
   { id: 3, retention: { operator: 'range', min: 50, max: 70, minBoundary: 'open', maxBoundary: 'open' }, staticMonths: { operator: 'range', min: 6, max: 9, minBoundary: 'open', maxBoundary: 'open' }, level: '2级', severity: '警告' },
   { id: 4, retention: { operator: 'range', min: 70, max: 100, minBoundary: 'open', maxBoundary: 'open' }, staticMonths: { operator: 'range', min: 9, max: 120, minBoundary: 'open', maxBoundary: 'open' }, level: '1级', severity: '高危' },
+];
+
+export const defaultRetentionAlertConfig: RetentionAlertConfigItem[] = [
+  { plan: '计划留用', maxNormalMonths: 12 },
+  { plan: '售后留用', maxNormalMonths: 36 },
 ];
 
 const cloneDefaultConfig = () => JSON.parse(JSON.stringify(defaultStaticMaterialConfig)) as StaticMaterialConfigData;
@@ -192,6 +199,29 @@ export const validateAlertLevelConfig = (levels: AlertLevelConfigItem[]) => {
 
 export const saveAlertLevelConfig = (data: AlertLevelConfigItem[]) => {
   if (typeof window !== 'undefined') window.localStorage.setItem(ALERT_LEVEL_CONFIG_STORAGE_KEY, JSON.stringify(data));
+};
+
+export const readRetentionAlertConfig = (): RetentionAlertConfigItem[] => {
+  if (typeof window === 'undefined') return defaultRetentionAlertConfig.map(item => ({ ...item }));
+  try {
+    const stored = window.localStorage.getItem(RETENTION_ALERT_CONFIG_STORAGE_KEY);
+    if (!stored) return defaultRetentionAlertConfig.map(item => ({ ...item }));
+    const parsed = JSON.parse(stored) as RetentionAlertConfigItem[];
+    return defaultRetentionAlertConfig.map(fallback => {
+      const source = Array.isArray(parsed) ? parsed.find(item => item?.plan === fallback.plan) : undefined;
+      const maxNormalMonths = Number(source?.maxNormalMonths);
+      return {
+        plan: fallback.plan,
+        maxNormalMonths: Number.isFinite(maxNormalMonths) && maxNormalMonths >= 0 ? maxNormalMonths : fallback.maxNormalMonths,
+      };
+    });
+  } catch {
+    return defaultRetentionAlertConfig.map(item => ({ ...item }));
+  }
+};
+
+export const saveRetentionAlertConfig = (data: RetentionAlertConfigItem[]) => {
+  if (typeof window !== 'undefined') window.localStorage.setItem(RETENTION_ALERT_CONFIG_STORAGE_KEY, JSON.stringify(data));
 };
 
 export const getEnabledConfigValues = (materialType: StaticMaterialType, configType: StaticConfigType) =>

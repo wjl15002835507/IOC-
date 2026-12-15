@@ -718,6 +718,15 @@ button { cursor: pointer; }
 .alert-view-content .analysis-matrix-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .retention-summary-grid { display: grid; min-width: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 8px; }
 .retention-summary-card { min-width: 0; }
+ .retention-summary-card > header { height: auto; min-height: 36px; gap: 8px; padding: 5px 10px; }
+ .retention-summary-card > header > strong { min-width: 0; font-size: 12px; white-space: nowrap; }
+ .retention-card-counts { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; color: #52636a; font-size: 10px; font-weight: 600; white-space: nowrap; }
+ .retention-card-counts b { color: #16866e; font-size: 11px; font-variant-numeric: tabular-nums; }
+ .retention-card-counts > span { display: inline-flex; align-items: baseline; gap: 3px; }
+ .retention-card-counts .retention-card-total { gap: 4px; margin-right: 1px; padding-right: 8px; border-right: 1px solid #c9d9d6; color: #087d66; font-size: 11px; font-weight: 700; }
+ .retention-card-counts .retention-card-total b { color: #087d66; font-size: 12px; }
+ .retention-card-counts .retention-card-breakdown { color: #68787d; font-weight: 500; }
+ .retention-card-counts .retention-card-breakdown b { color: #52636a; font-size: 10px; font-weight: 700; }
 .retention-summary-card .alert-table-scroll { border: 0; }
 .retention-summary-card .alert-summary-table { min-width: 0; }
 .retention-plan-tables { display: grid; min-width: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 6px; }
@@ -745,8 +754,10 @@ button { cursor: pointer; }
 +
 /* Keep the original overview, alert analysis, and material detail tabs together. */
 .dashboard-view-tabs nav { align-items: end; }
-.alert-view-content .alert-scope-switch { display: inline-flex; width: auto; margin: 0 0 4px; }
-.alert-view-content .alert-scope-switch button { min-width: 58px; height: 28px; justify-content: center; padding: 0 11px; }
+.alert-view-content .analysis-alert-summary > .alert-scope-switch { display: inline-flex; width: auto; height: auto; align-items: center; gap: 4px; margin: 0; padding: 0 8px 0 0; border: 0; }
+.alert-view-content .analysis-alert-summary > .alert-scope-switch::before { display: none; }
+.alert-view-content .analysis-alert-summary .alert-scope-switch button { min-width: 58px; height: 28px; justify-content: center; padding: 0 11px; }
+.alert-view-content .alert-scope-label { display: inline-flex; align-items: center; height: 32px; padding-right: 8px; color: #52636a; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .dashboard-view-tabs .view-tabs-meta { margin-bottom: 0; }
 
 .alert-table-scroll {

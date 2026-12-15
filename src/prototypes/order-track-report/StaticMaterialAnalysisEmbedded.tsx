@@ -475,11 +475,12 @@ export default function StaticMaterialTrackingAnalysis({ embedded = false }: Sta
             </div>}
 
             {view === 'alerts' && <div className="analysis-grid-view">
-              <div className="analysis-filter-buttons alert-scope-switch" role="group" aria-label="警报分析范围">
-                <button type="button" className={isRetention ? 'active' : ''} aria-pressed={isRetention} onClick={() => switchScope('retention')}>留用</button>
-                <button type="button" className={!isRetention ? 'active' : ''} aria-pressed={!isRetention} onClick={() => switchScope('other')}>其它</button>
-              </div>
               <div className="analysis-alert-summary" aria-live="polite">
+                <span className="alert-scope-label">处理方案</span>
+                <div className="analysis-filter-buttons alert-scope-switch" role="group" aria-label="警报分析范围">
+                  <button type="button" className={isRetention ? 'active' : ''} aria-pressed={isRetention} onClick={() => switchScope('retention')}>留用</button>
+                  <button type="button" className={!isRetention ? 'active' : ''} aria-pressed={!isRetention} onClick={() => switchScope('other')}>其它</button>
+                </div>
                 <div className="all-alert-summary"><span>全部</span><strong>{number.format(filteredRows.length)}</strong></div>
                 {isRetention
                   ? retentionPlanTotals.map(plan => <div key={plan.name} className="retention-plan-stat">
@@ -497,8 +498,16 @@ export default function StaticMaterialTrackingAnalysis({ embedded = false }: Sta
                     const rows = retentionTableRows.filter(row => row.department === group.title);
                     const planCount = rows.find(row => row.plan === retentionPlans[0].name)?.rows.length ?? 0;
                     const afterSalesCount = rows.find(row => row.plan === retentionPlans[1].name)?.rows.length ?? 0;
+                    const totalCount = planCount + afterSalesCount;
                     return <section className="panel analysis-matrix-card retention-summary-card" key={group.dev || 'all'}>
-                      <header><strong>{group.title}</strong><span>计划留用 {number.format(planCount)}　售后留用 {number.format(afterSalesCount)}</span></header>
+                      <header>
+                        <strong>{group.title}</strong>
+                        <div className="retention-card-counts">
+                          <span className="retention-card-total">物料总数 <b>{number.format(totalCount)}</b></span>
+                          <span className="retention-card-breakdown">计划留用 <b>{number.format(planCount)}</b></span>
+                          <span className="retention-card-breakdown">售后留用 <b>{number.format(afterSalesCount)}</b></span>
+                        </div>
+                      </header>
                       <div className="retention-plan-tables">
                         {retentionPlans.map(plan => {
                           const row = rows.find(item => item.plan === plan.name);

@@ -22,11 +22,23 @@
 .static-config-table th:nth-child(5) { width: 14%; }
 .static-config-table th:nth-child(6) { width: 16%; }
 .alert-level-config-panel { margin-top: 5px; overflow-x: auto; background: #fff; }
+.alert-config-scope-buttons { display: flex; min-height: 48px; align-items: center; gap: 8px; padding: 6px 14px; border-bottom: 1px solid #d6e3e0; background: #fbfcfc; }
+.alert-config-scope-buttons button { height: 30px; min-width: 64px; padding: 0 16px; border: 1px solid #c9d8d5; border-radius: 3px; color: #617176; background: #fff; font-size: 12px; cursor: pointer; }
+.alert-config-scope-buttons button:hover { border-color: #0daa82; color: #078668; }
+.alert-config-scope-buttons button.active { border-color: #0daa82; color: #fff; background: #0daa82; font-weight: 600; }
 .alert-level-config-table { width: 100%; min-width: 1100px; table-layout: fixed; border-collapse: collapse; color: #506168; font-size: 12px; }
 .alert-level-config-table th, .alert-level-config-table td { height: 42px; padding: 0 16px; border-bottom: 1px solid #dfe7ed; text-align: left; }
 .alert-level-config-table th { color: #52656c; background: #f1f4f8; font-weight: 600; }
 .alert-level-config-table tbody tr:nth-child(even) td { background: #f5f9fa; }
 .alert-level-config-table tbody tr:hover td { background: #eaf7f3; }
+.retention-alert-config-table { min-width: 760px; }
+.retention-alert-config-table th:nth-child(1), .retention-alert-config-table td:nth-child(1) { width: 20%; }
+.retention-alert-config-table th:nth-child(2), .retention-alert-config-table td:nth-child(2) { width: 16%; }
+.retention-alert-config-table th:nth-child(3), .retention-alert-config-table td:nth-child(3) { width: 24%; }
+.retention-alert-config-table th:nth-child(4), .retention-alert-config-table td:nth-child(4) { width: 20%; }
+.retention-alert-config-table th:nth-child(5), .retention-alert-config-table td:nth-child(5) { width: 20%; }
+.retention-month-input { display: inline-flex; align-items: center; gap: 5px; color: #52656c; white-space: nowrap; }
+.retention-month-input input { width: 82px; height: 28px; padding: 0 7px; border: 1px solid #9ccdc1; border-radius: 3px; outline: 0; color: #304248; background: #fff; font-size: 12px; }
 .alert-level-config-table th:nth-child(1), .alert-level-config-table td:nth-child(1) { width: 13%; }
 .alert-level-config-table th:nth-child(2), .alert-level-config-table td:nth-child(2) { width: 13%; }
 .alert-level-config-table th:nth-child(3), .alert-level-config-table td:nth-child(3) { width: 29%; }
@@ -55,3 +67,10 @@
 .severity-1 { color: #c84d49; }
 .static-config-dialog .responsibility-dialog-status { margin-top: 12px; }
 .static-config-dialog .responsibility-dialog-status select { height: 32px; padding: 0 9px; border: 1px solid #d5e1df; border-radius: 3px; color: #44545a; background: #fff; }
+
+.alert-level-config-table.retention-alert-config-table { min-width: 760px; }
+.alert-level-config-table.retention-alert-config-table th:nth-child(1), .alert-level-config-table.retention-alert-config-table td:nth-child(1) { width: 20%; }
+.alert-level-config-table.retention-alert-config-table th:nth-child(2), .alert-level-config-table.retention-alert-config-table td:nth-child(2) { width: 16%; }
+.alert-level-config-table.retention-alert-config-table th:nth-child(3), .alert-level-config-table.retention-alert-config-table td:nth-child(3) { width: 24%; }
+.alert-level-config-table.retention-alert-config-table th:nth-child(4), .alert-level-config-table.retention-alert-config-table td:nth-child(4) { width: 20%; }
+.alert-level-config-table.retention-alert-config-table th:nth-child(5), .alert-level-config-table.retention-alert-config-table td:nth-child(5) { width: 20%; }
