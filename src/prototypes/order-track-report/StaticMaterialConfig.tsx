@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Check, ChevronDown, Circle, Pencil, Plus, Search, UserRound, X } from 'lucide-react';
 import './static-material-config.css';
 import StaticConfigNavigation from './StaticConfigNavigation';
-import { normalizeAlertCondition, readAlertLevelConfig, readRetentionAlertConfig, readStaticMaterialConfig, saveAlertLevelConfig, saveRetentionAlertConfig, saveStaticMaterialConfig, validateAlertLevelConfig, type AlertConditionBoundary, type AlertLevelConfigItem, type RetentionAlertConfigItem, type StaticConfigItem as Item, type StaticConfigType as ConfigType, type StaticMaterialConfigData as DataSet, type StaticMaterialType as MaterialType } from './static-material-config-data';
+import { normalizeAlertCondition, readAlertLevelConfig, readRetentionAlertConfig, readSolutionImportRestrictions, readStaticMaterialConfig, saveAlertLevelConfig, saveRetentionAlertConfig, saveSolutionImportRestrictions, saveStaticMaterialConfig, validateAlertLevelConfig, type AlertConditionBoundary, type AlertLevelConfigItem, type RetentionAlertConfigItem, type SolutionImportRestrictions, type StaticConfigItem as Item, type StaticConfigType as ConfigType, type StaticMaterialConfigData as DataSet, type StaticMaterialType as MaterialType } from './static-material-config-data';
 
 type ConfigPage = ConfigType | 'alert' | 'responsibility';
 
@@ -13,6 +13,7 @@ export default function StaticMaterialConfig() {
   const [data, setData] = useState<DataSet>(() => readStaticMaterialConfig());
   const [alertLevels, setAlertLevels] = useState<AlertLevelConfigItem[]>(() => readAlertLevelConfig());
   const [retentionAlertConfig, setRetentionAlertConfig] = useState<RetentionAlertConfigItem[]>(() => readRetentionAlertConfig());
+  const [solutionImportRestrictions, setSolutionImportRestrictions] = useState<SolutionImportRestrictions>(() => readSolutionImportRestrictions());
   const [alertScope, setAlertScope] = useState<'retained' | 'other'>('retained');
   const [editingAlert, setEditingAlert] = useState<number | null>(null);
   const [draftAlert, setDraftAlert] = useState<AlertLevelConfigItem | null>(null);
@@ -32,6 +33,7 @@ export default function StaticMaterialConfig() {
   useEffect(() => saveStaticMaterialConfig(data), [data]);
   useEffect(() => saveAlertLevelConfig(alertLevels), [alertLevels]);
   useEffect(() => saveRetentionAlertConfig(retentionAlertConfig), [retentionAlertConfig]);
+  useEffect(() => saveSolutionImportRestrictions(solutionImportRestrictions), [solutionImportRestrictions]);
   const showToast = (message: string) => { setToast(message); window.setTimeout(() => setToast(''), 1800); };
   const switchConfigType = (next: ConfigType) => { setConfigPage(next); setMaterialType('static'); setKeyword(''); setStatus(''); setDialogOpen(false); setEditingAlert(null); };
   const switchAlertLevel = () => { setConfigPage('alert'); setKeyword(''); setStatus(''); setDialogOpen(false); setEditingAlert(null); };
@@ -109,7 +111,7 @@ export default function StaticMaterialConfig() {
           </section>}
           {alertScope === 'retained' && <section className="alert-level-config-panel">
             <table className="alert-level-config-table retention-alert-config-table">
-              <thead><tr><th>处理方案</th><th>警报类型</th><th>警报标准</th><th>警报级别</th><th>操作</th></tr></thead>
+              <thead><tr><th>处理方案</th><th>警报级别</th><th>严重度</th><th>静态月数</th><th>操作</th></tr></thead>
               <tbody>{retentionAlertConfig.map(item => {
                 const editingNormal = editingRetentionRow?.plan === item.plan && editingRetentionRow.type === 'normal';
                 const editingHigh = editingRetentionRow?.plan === item.plan && editingRetentionRow.type === 'high';
@@ -117,15 +119,15 @@ export default function StaticMaterialConfig() {
                 return <React.Fragment key={item.plan}>
                   <tr>
                     <td rowSpan={2}><strong>{item.plan}</strong></td>
-                    <td>正常</td>
-                    <td>{editingNormal ? <label className="retention-month-input"><span>≤</span><input aria-label={item.plan + '正常月数标准'} type="number" min="0" step="1" value={draftRetentionMonths} onChange={event => setDraftRetentionMonths(event.target.value)}/><span>个月</span></label> : '≤' + item.maxNormalMonths + '个月'}</td>
+                    <td><strong>-</strong></td>
                     <td><span className="alert-severity severity-normal">正常</span></td>
+                    <td>{editingNormal ? <label className="retention-month-input"><span>≤</span><input aria-label={item.plan + '正常月数标准'} type="number" min="0" step="1" value={draftRetentionMonths} onChange={event => setDraftRetentionMonths(event.target.value)}/><span>个月</span></label> : '≤' + item.maxNormalMonths + '个月'}</td>
                     <td>{editingNormal ? <span className="alert-level-edit-actions"><button type="button" className="alert-save-button" onClick={saveRetentionAlertEdit}><Check size={13}/>保存</button><button type="button" className="alert-cancel-button" onClick={cancelRetentionAlertEdit}>取消</button></span> : <button type="button" className="alert-edit-button" onClick={() => startRetentionAlertEdit(item, 'normal')}><Pencil size={13}/>编辑</button>}</td>
                   </tr>
                   <tr>
-                    <td>高危</td>
+                    <td><strong>1级</strong></td>
+                    <td><span className="alert-severity severity-1">高危</span></td>
                     <td>{editingHigh ? <label className="retention-month-input"><span>&gt;</span><input aria-label={item.plan + '高危月数标准'} type="number" min="0" step="1" value={draftRetentionMonths} onChange={event => setDraftRetentionMonths(event.target.value)}/><span>个月</span></label> : '>' + highRiskStandard + '个月'}</td>
-                    <td><span className="alert-severity severity-1">1级高危</span></td>
                     <td>{editingHigh ? <span className="alert-level-edit-actions"><button type="button" className="alert-save-button" onClick={saveRetentionAlertEdit}><Check size={13}/>保存</button><button type="button" className="alert-cancel-button" onClick={cancelRetentionAlertEdit}>取消</button></span> : <button type="button" className="alert-edit-button" onClick={() => startRetentionAlertEdit(item, 'high')}><Pencil size={13}/>编辑</button>}</td>
                   </tr>
                 </React.Fragment>;
@@ -145,7 +147,20 @@ export default function StaticMaterialConfig() {
               <div className="static-config-actions"><button type="button" className="primary-button" onClick={() => showToast('查询完成')}>查询</button><button type="button" className="reset-button" onClick={() => { setKeyword(''); setStatus(''); }}>重置</button></div>
             </div>
           </section>
-        <section className="static-config-table"><div className="static-config-toolbar"><button type="button" className="primary-button" onClick={() => { setNewEnabled(true); setDialogOpen(true); }}><Plus size={14}/>新增{label}</button><span>{configPage === 'responsibility' ? '责任单位' : materialLabel}已配置 {items.length} 项</span></div><table><thead><tr><th>序号</th><th>{label}名称</th><th>状态</th><th>创建时间</th><th>创建人</th><th>操作</th></tr></thead><tbody>{rows.map((item, index) => <tr key={item.id}><td>{index + 1}</td><td><strong>{item.name}</strong></td><td><span className={`status-tag ${item.enabled ? 'enabled' : 'disabled'}`}><i/>{item.enabled ? '已启用' : '未启用'}</span></td><td>{item.createdAt}</td><td>{item.createdBy}</td><td><button type="button" className={item.enabled ? 'disable-action' : 'enable-action'} onClick={() => toggleEnabled(item.id)}>{item.enabled ? '停用' : '启用'}</button></td></tr>)}{!rows.length && <tr><td colSpan={6} className="empty-config">暂无符合条件的配置</td></tr>}</tbody></table><footer>共 {rows.length} 条记录</footer></section></>}
+        <section className="static-config-table">
+          <div className="static-config-toolbar">
+            <button type="button" className="primary-button" onClick={() => { setNewEnabled(true); setDialogOpen(true); }}><Plus size={14}/>新增{label}</button>
+            <div className="static-config-toolbar-meta">
+              {configPage === 'solution' && <label className="solution-import-restriction">
+                <input type="checkbox" checked={solutionImportRestrictions[materialType]} onChange={event => setSolutionImportRestrictions(current => ({ ...current, [materialType]: event.target.checked }))}/>
+                <span>限制新增表仅导入首次方案</span>
+              </label>}
+              <span>{configPage === 'responsibility' ? '责任单位' : materialLabel}已配置 {items.length} 项</span>
+            </div>
+          </div>
+          <table><thead><tr><th>序号</th><th>{label}名称</th><th>状态</th><th>创建时间</th><th>创建人</th><th>操作</th></tr></thead><tbody>{rows.map((item, index) => <tr key={item.id}><td>{index + 1}</td><td><strong>{item.name}</strong></td><td><span className={`status-tag ${item.enabled ? 'enabled' : 'disabled'}`}><i/>{item.enabled ? '已启用' : '未启用'}</span></td><td>{item.createdAt}</td><td>{item.createdBy}</td><td><button type="button" className={item.enabled ? 'disable-action' : 'enable-action'} onClick={() => toggleEnabled(item.id)}>{item.enabled ? '停用' : '启用'}</button></td></tr>)}{!rows.length && <tr><td colSpan={6} className="empty-config">暂无符合条件的配置</td></tr>}</tbody></table>
+          <footer>共 {rows.length} 条记录</footer>
+        </section></>}
       </div>
     </main></div>
     {dialogOpen && <div className="static-config-dialog-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setDialogOpen(false)}><section className="static-config-dialog"><header><strong>新增{configPage === 'responsibility' ? '责任单位' : `${materialLabel}${label}`}</strong><button type="button" onClick={() => setDialogOpen(false)}><X size={18}/></button></header><div><label>{configPage === 'responsibility' ? '部门名称' : `${label}名称`}<input autoFocus value={newName} onChange={(event) => setNewName(event.target.value)} onKeyDown={(event) => event.key === 'Enter' && addItem()}/></label>{configPage === 'responsibility' && <label className="responsibility-dialog-status">状态<select value={newEnabled ? 'true' : 'false'} onChange={event => setNewEnabled(event.target.value === 'true')}><option value="true">已启用</option><option value="false">未启用</option></select></label>}<p>新增后名称不可修改，可通过状态控制是否启用。</p></div><footer><button type="button" className="reset-button" onClick={() => setDialogOpen(false)}>取消</button><button type="button" className="primary-button" onClick={addItem}>确定</button></footer></section></div>}

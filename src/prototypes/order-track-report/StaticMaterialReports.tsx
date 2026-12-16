@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, Download, FileSpreadsheet, History, Pencil, RotateCcw, Search, Upload, X } from 'lucide-react';
-import { getEnabledConfigValues, getEnabledResponsibilityValues, type StaticMaterialType } from './static-material-config-data';
+import { getEnabledConfigValues, getEnabledResponsibilityValues, readSolutionImportRestrictions, type StaticMaterialType } from './static-material-config-data';
 import { createXlsxTemplate, readXlsxRows } from './xlsx-template';
 import StaticMaterialTrackingReport from './StaticMaterialTrackingReport';
 import FormulaHelp from './FormulaHelp';
@@ -48,8 +48,6 @@ type ImportMode = 'solution' | 'responsible-unit';
 const ELECTROMECHANICAL_VERIFIED_FORMULA = '定性：核定后总应消耗量 = 形成时可用库存 + 形成供应商未交量 - 核定计划需求量\n定量：核定后总应消耗量 = 形成时可用库存 + 形成供应商未交量 - 核定计划需求量 - 安全库存量';
 const ELECTROMECHANICAL_REMAINING_FORMULA = '定性：剩余总应消耗量 = 当前可用库存 + 当前供应商未交量 - 当前计划需求量\n定量：剩余总应消耗量 = 当前可用库存 + 当前供应商未交量 - 当前计划需求量 - 安全库存量';
 
-// Switch off when the new-static report is allowed to update existing plans.
-const NEW_STATIC_EMPTY_SOLUTION_ONLY = true;
 const parseCsvLine = (line: string) => {
   const values: string[] = [];
   let value = '';
@@ -212,6 +210,10 @@ const strategicSpecialVersionRows: Record<string, Row[]> = {
 };
 
 const DEFAULT_SOLUTION = '方案待定';
+const hasAssignedSolution = (value: Row[string]) => {
+  const solution = String(value ?? '').trim();
+  return Boolean(solution && solution !== DEFAULT_SOLUTION);
+};
 const commonSolutions = [DEFAULT_SOLUTION,'生产留用','售后留用','材料替换','采购处理','报废/变卖','开发新品','开发特款'];
 const configOptions = (materialType: StaticMaterialType, configType: 'solution' | 'reason', includePending = false) => {
   const values = getEnabledConfigValues(materialType, configType);
@@ -324,6 +326,9 @@ const LOW_CONSUMPTION_REMAINING_FORMULA = REMAINING_TOTAL_REQUIRED_FORMULA.repla
 const lowConsumptionSolutionImportFields = [
   '物料编码', '工厂编码', '形成静态时间',
   '方案执行部门', '处理方案类型', '处理意见', '方案提报日期', '预计消耗完成时间', '留用时间',
+];
+const electromechanicalSolutionImportFields = [
+  '物料编码', '工厂编码', '静态提出日期', '处理方案类型', '处理意见', '留用数量', '留用时间',
 ];
 
 const lowConsumptionTrackingColumns: Column[] = [
@@ -494,9 +499,10 @@ function StandardStaticMaterialReports({ reportId }: { reportId: StaticReportId 
   const [filtersExpanded, setFiltersExpanded] = useState(false);
   const isTrackingReport = reportId === 'static-consumption';
   const isLowConsumptionTracking = reportId === 'low-consumption-tracking';
+  const isElectromechanicalTracking = reportId === 'electromechanical';
   const isLowConsumption = isLowConsumptionTracking || (reportId === 'new-static' && newStaticTab === 'low-consumption');
-  const usesBlankSolutionTemplate = isTrackingReport || isLowConsumptionTracking;
-  const importTab: NewStaticTab = isLowConsumption ? 'low-consumption' : isTrackingReport ? 'static' : newStaticTab;
+  const usesBlankSolutionTemplate = isTrackingReport || isLowConsumptionTracking || isElectromechanicalTracking;
+  const importTab: NewStaticTab = isLowConsumption ? 'low-consumption' : isElectromechanicalTracking ? 'electromechanical' : isTrackingReport ? 'static' : newStaticTab;
   const [toast, setToast] = useState('');
   const [importOpen, setImportOpen] = useState(false);
   const [importMode, setImportMode] = useState<ImportMode>('solution');
@@ -504,9 +510,12 @@ function StandardStaticMaterialReports({ reportId }: { reportId: StaticReportId 
     ? responsibilityImportFields(importTab)
     : isLowConsumptionTracking
       ? lowConsumptionSolutionImportFields
+      : isElectromechanicalTracking
+        ? electromechanicalSolutionImportFields
       : isTrackingReport
         ? activeConfig.columns.filter(column => column.key !== 'rowNumber').map(column => column.label)
         : newStaticTabs[importTab].templateFields;
+  const restrictNewStaticSolutionImports = reportId === 'new-static' && readSolutionImportRestrictions()[importTab];
   const [importFile, setImportFile] = useState<File | null>(null);
   const [importError, setImportError] = useState('');
   const [isImporting, setIsImporting] = useState(false);
@@ -620,9 +629,10 @@ function StandardStaticMaterialReports({ reportId }: { reportId: StaticReportId 
     }
     setImportError('');
     const fields = importFields;
-    const pendingRows = usesBlankSolutionTemplate && importMode === 'solution' ? [] : reportRows.filter(row => importMode === 'responsible-unit'
-      ? !String(row.responsibleUnit ?? '').trim() || (newStaticTab === 'static' && !String(row.development ?? '').trim())
-      : !String(row.solution ?? '').trim());
+    const pendingRows = usesBlankSolutionTemplate && importMode === 'solution' ? [] : reportRows.filter(row => {
+      if (importMode === 'responsible-unit') return !String(row.responsibleUnit ?? '').trim() || (newStaticTab === 'static' && !String(row.development ?? '').trim());
+      return !restrictNewStaticSolutionImports || !hasAssignedSolution(row.solution);
+    });
     const dataRows = pendingRows.map(row => Object.fromEntries(fields.map(field => [field, row[importFieldKey[field]] ?? ''])));
     const validations = [
       ...(importMode === 'responsible-unit' && importTab === 'static' ? [{ field:'开发类型', values:DEVELOPMENT_OPTIONS, errorTitle:'开发类型无效', errorMessage:'请选择板木、软体或定制，且不能为空' }] : []),
@@ -692,12 +702,13 @@ function StandardStaticMaterialReports({ reportId }: { reportId: StaticReportId 
     if (!dataRows.length) { setImportError('文件中没有可导入的数据行，请填写模板后重试。'); return; }
     const materialIndex = headers.indexOf('物料编码');
     const factoryIndex = headers.indexOf('工厂编码');
-    const staticDateIndex = headers.indexOf(importStaticDateField(importTab));
+    const importDateField = importStaticDateField(importTab);
+    const staticDateIndex = headers.indexOf(importDateField);
     const importKeys = new Set<string>();
     for (const values of dataRows) {
       const key = `${values[materialIndex]}|${values[factoryIndex]}|${values[staticDateIndex]}`;
-      if (!values[materialIndex] || !values[factoryIndex] || !values[staticDateIndex]) { setImportError('物料编码、工厂编码和形成静态时间不能为空。'); return; }
-      if (importKeys.has(key)) { setImportError(`物料编码 ${values[materialIndex]}、工厂编码 ${values[factoryIndex]}、形成静态时间 ${values[staticDateIndex]} 存在重复数据。`); return; }
+      if (!values[materialIndex] || !values[factoryIndex] || !values[staticDateIndex]) { setImportError(`物料编码、工厂编码和${importDateField}不能为空。`); return; }
+      if (importKeys.has(key)) { setImportError(`物料编码 ${values[materialIndex]}、工厂编码 ${values[factoryIndex]}、${importDateField} ${values[staticDateIndex]} 存在重复数据。`); return; }
       importKeys.add(key);
     }
     if (importMode === 'responsible-unit') {
@@ -710,7 +721,7 @@ function StandardStaticMaterialReports({ reportId }: { reportId: StaticReportId 
         const development = developmentIndex >= 0 ? values[developmentIndex] : '';
         const responsibleUnit = values[responsibleUnitIndex];
         const row = reportRows.find(item=>newStaticImportKey(item) === `${material}|${values[factoryIndex]}|${values[staticDateIndex]}`);
-        if (!row) { setImportError(`工厂编码 ${values[factoryIndex]}、物料编码 ${material} 的形成静态时间 ${values[staticDateIndex]} 未匹配到记录。`); return; }
+        if (!row) { setImportError(`工厂编码 ${values[factoryIndex]}、物料编码 ${material} 的${importDateField} ${values[staticDateIndex]} 未匹配到记录。`); return; }
         if (!responsibleUnit || (importTab === 'static' && !development)) { setImportError(`工厂 ${row.factorySet}、物料编码 ${material} 的${importTab === 'static' ? '开发类型和责任单位' : '责任单位'}不能为空，请补充后重新导入。`); return; }
         if (importTab === 'static' && !DEVELOPMENT_OPTIONS.includes(development)) { setImportError(`工厂 ${row.factorySet}、物料编码 ${material} 的开发类型“${development}”无效，请选择板木、软体或定制。`); return; }
         if (!responsibilityOptions().includes(responsibleUnit)) { setImportError(`工厂 ${row.factorySet}、物料编码 ${material} 的责任单位“${responsibleUnit}”已失效或不存在，请选择配置中心已启用的责任单位。`); return; }
@@ -735,16 +746,16 @@ function StandardStaticMaterialReports({ reportId }: { reportId: StaticReportId 
       const material = values[materialIndex];
       if (!String(values[solutionIndex] ?? '').trim()) { setImportError(`工厂编码 ${values[factoryIndex]}、物料编码 ${material} 的处理方案类型不能为空。`); return; }
       const row = reportRows.find(item=>newStaticImportKey(item) === `${material}|${values[factoryIndex]}|${values[staticDateIndex]}`);
-      if (!row) { setImportError(`工厂编码 ${values[factoryIndex]}、物料编码 ${material} 的形成静态时间 ${values[staticDateIndex]} 未匹配到记录。`); return; }
+      if (!row) { setImportError(`工厂编码 ${values[factoryIndex]}、物料编码 ${material} 的${importDateField} ${values[staticDateIndex]} 未匹配到记录。`); return; }
       const key = handlingKey(row, isLowConsumption);
       const currentRow = { ...row, ...nextUpdates[key] };
-      if (reportId === 'new-static' && NEW_STATIC_EMPTY_SOLUTION_ONLY && String(nextUpdates[key]?.solution ?? row.solution ?? '').trim()) {
+      if (restrictNewStaticSolutionImports && hasAssignedSolution(nextUpdates[key]?.solution ?? row.solution)) {
         setImportError(`工厂 ${row.factorySet}、物料编码 ${material} 已存在处理方案，新增静态表仅允许首次导入空方案记录；后续修改请到跟踪表导入。`);
         return;
       }
       const readField = (label: string, fallback: Row[string]) => {
         const index = headers.indexOf(label);
-        if (index < 0 || (isLowConsumptionTracking && !values[index])) return fallback;
+        if (index < 0 || ((isLowConsumptionTracking || isElectromechanicalTracking) && !values[index])) return fallback;
         return values[index];
       };
       const currentSolution = String(nextUpdates[key]?.solution ?? row.solution ?? '').trim() || DEFAULT_SOLUTION;
@@ -760,6 +771,16 @@ function StandardStaticMaterialReports({ reportId }: { reportId: StaticReportId 
         nextHistory[key] = [...records, { solution, opinion, updatedBy:'王俊励', updatedAt:new Date().toLocaleString('zh-CN', { hour12:false }).replace(/\//g,'-') }];
       }
       const usesRetention = solution === '生产留用' || solution === '售后留用';
+      if (isElectromechanicalTracking) {
+        const solutionUpdates: Partial<Row> = {
+          solution,
+          opinion,
+          retainedQuantity:usesRetention ? readField('留用数量', currentRow.retainedQuantity) : '',
+          retainedDate:usesRetention ? readField('留用时间', currentRow.retainedDate) : '',
+        };
+        nextUpdates[key] = { ...nextUpdates[key], ...solutionUpdates };
+        continue;
+      }
       const solutionUpdates = {
         solution,
         opinion,
@@ -976,12 +997,15 @@ function StandardStaticMaterialReports({ reportId }: { reportId: StaticReportId 
           {isLowConsumptionTracking ? <>
             <p>按物料编码、工厂编码、形成静态时间（YYYY-MM-DD）匹配记录。可更新方案执行部门、处理方案类型、处理意见、方案提报日期、预计消耗完成时间和留用时间。方案类型须为低耗材料配置中的启用项。</p>
             {!configOptions('low-consumption', 'solution').length && <p>请先在「配置中心 → 静态材料配置 → 处理方案配置 → 低耗材料」启用处理方案。</p>}
+          </> : isElectromechanicalTracking ? <>
+            <p>按物料编码、工厂编码、静态提出日期匹配记录。可更新处理方案类型、处理意见、留用数量和留用时间；方案类型须为配置中心机电材料启用项。处理方案类型或处理意见累计可变更 2 次。</p>
+            {!configOptions('electromechanical', 'solution').length && <p>请先在「配置中心 → 静态材料配置 → 处理方案配置 → 机电材料」启用处理方案。</p>}
           </> : isTrackingReport ? (
             <p>请下载空白模板，填写物料编码、工厂编码、形成静态时间及处理方案字段。处理方案类型和静态原因必须为配置中心已启用项。处理方案类型或处理意见累计可变更 2 次。</p>
           ) : importMode === 'responsible-unit' ? (
             <p>下载责任单位或（静态材料页签的）开发类型为空的当前数据后，填写必需字段。系统按物料编码 + 分厂编码 + 形成静态时间更新，工厂描述与物料描述用于核对。</p>
           ) : (
-            <p>下载处理方案类型为空的当前数据后，填写处理方案类型、处理意见和方案制定部门。处理方案类型和静态原因使用配置中心对应{newStaticTabs[newStaticTab].label}的启用项。处理方案类型或处理意见累计可变更 2 次。</p>
+            <p>{restrictNewStaticSolutionImports ? '严格限制已启用，仅可导入尚未维护处理方案的记录；后续调整请在对应跟踪表导入。' : '严格限制已关闭，可下载当前记录维护处理方案。'}填写处理方案类型、处理意见和方案制定部门。处理方案类型和静态原因使用配置中心对应{newStaticTabs[newStaticTab].label}的启用项。处理方案类型或处理意见累计可变更 2 次。</p>
           )}
           {importError && <div className="static-report-import-error" role="alert">{importError}</div>}
         </div>

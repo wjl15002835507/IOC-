@@ -11,6 +11,34 @@ export type RetentionAlertConfigItem = { plan: '计划留用' | '售后留用'; 
 export const STATIC_MATERIAL_CONFIG_STORAGE_KEY = 'ioc-static-material-config';
 export const ALERT_LEVEL_CONFIG_STORAGE_KEY = 'ioc-alert-level-config';
 export const RETENTION_ALERT_CONFIG_STORAGE_KEY = 'ioc-retention-alert-config';
+export const SOLUTION_IMPORT_RESTRICTION_STORAGE_KEY = 'ioc-solution-import-restrictions';
+
+export type SolutionImportRestrictions = Record<StaticMaterialType, boolean>;
+export const defaultSolutionImportRestrictions: SolutionImportRestrictions = {
+  static: false,
+  electromechanical: false,
+  'low-consumption': false,
+};
+
+export const readSolutionImportRestrictions = (): SolutionImportRestrictions => {
+  if (typeof window === 'undefined') return { ...defaultSolutionImportRestrictions };
+  try {
+    const stored = window.localStorage.getItem(SOLUTION_IMPORT_RESTRICTION_STORAGE_KEY);
+    if (!stored) return { ...defaultSolutionImportRestrictions };
+    const parsed = JSON.parse(stored) as Partial<SolutionImportRestrictions>;
+    return {
+      static: parsed.static === true,
+      electromechanical: parsed.electromechanical === true,
+      'low-consumption': parsed['low-consumption'] === true,
+    };
+  } catch {
+    return { ...defaultSolutionImportRestrictions };
+  }
+};
+
+export const saveSolutionImportRestrictions = (value: SolutionImportRestrictions) => {
+  if (typeof window !== 'undefined') window.localStorage.setItem(SOLUTION_IMPORT_RESTRICTION_STORAGE_KEY, JSON.stringify(value));
+};
 
 const makeItems = (names: string[]): StaticConfigItem[] => names.map((name, index) => ({
   id: index + 1,

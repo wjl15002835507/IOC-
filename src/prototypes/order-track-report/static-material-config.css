@@ -14,6 +14,9 @@
 .responsibility-config-filter-row .static-config-filters { width: 100%; }
 .static-config-table { margin-top: 0; border: 0; border-radius: 0; }
 .static-config-toolbar { height: 42px; padding: 6px 12px; }
+.static-config-toolbar-meta { display: flex; align-items: center; gap: 18px; }
+.solution-import-restriction { display: inline-flex; align-items: center; gap: 6px; color: #566a70; font-size: 11px; cursor: pointer; }
+.solution-import-restriction input { width: 14px; height: 14px; margin: 0; accent-color: #078668; }
 .static-config-table table { table-layout: fixed; }
 .static-config-table th:nth-child(1) { width: 9%; }
 .static-config-table th:nth-child(2) { width: 28%; }
@@ -34,8 +37,8 @@
 .retention-alert-config-table { min-width: 760px; }
 .retention-alert-config-table th:nth-child(1), .retention-alert-config-table td:nth-child(1) { width: 20%; }
 .retention-alert-config-table th:nth-child(2), .retention-alert-config-table td:nth-child(2) { width: 16%; }
-.retention-alert-config-table th:nth-child(3), .retention-alert-config-table td:nth-child(3) { width: 24%; }
-.retention-alert-config-table th:nth-child(4), .retention-alert-config-table td:nth-child(4) { width: 20%; }
+.retention-alert-config-table th:nth-child(3), .retention-alert-config-table td:nth-child(3) { width: 18%; }
+.retention-alert-config-table th:nth-child(4), .retention-alert-config-table td:nth-child(4) { width: 26%; }
 .retention-alert-config-table th:nth-child(5), .retention-alert-config-table td:nth-child(5) { width: 20%; }
 .retention-month-input { display: inline-flex; align-items: center; gap: 5px; color: #52656c; white-space: nowrap; }
 .retention-month-input input { width: 82px; height: 28px; padding: 0 7px; border: 1px solid #9ccdc1; border-radius: 3px; outline: 0; color: #304248; background: #fff; font-size: 12px; }
@@ -71,6 +74,6 @@
 .alert-level-config-table.retention-alert-config-table { min-width: 760px; }
 .alert-level-config-table.retention-alert-config-table th:nth-child(1), .alert-level-config-table.retention-alert-config-table td:nth-child(1) { width: 20%; }
 .alert-level-config-table.retention-alert-config-table th:nth-child(2), .alert-level-config-table.retention-alert-config-table td:nth-child(2) { width: 16%; }
-.alert-level-config-table.retention-alert-config-table th:nth-child(3), .alert-level-config-table.retention-alert-config-table td:nth-child(3) { width: 24%; }
-.alert-level-config-table.retention-alert-config-table th:nth-child(4), .alert-level-config-table.retention-alert-config-table td:nth-child(4) { width: 20%; }
+.alert-level-config-table.retention-alert-config-table th:nth-child(3), .alert-level-config-table.retention-alert-config-table td:nth-child(3) { width: 18%; }
+.alert-level-config-table.retention-alert-config-table th:nth-child(4), .alert-level-config-table.retention-alert-config-table td:nth-child(4) { width: 26%; }
 .alert-level-config-table.retention-alert-config-table th:nth-child(5), .alert-level-config-table.retention-alert-config-table td:nth-child(5) { width: 20%; }
