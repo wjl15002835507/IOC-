@@ -12,21 +12,27 @@ button { letter-spacing: 0; }
 .mobile-screen-frame { min-height: calc(100vh - 54px); padding: 0; background: #0bb78f; }
 .mobile-screen-panel { min-height: calc(100vh - 60px); padding: 0 0 16px; background: #fff; }
 .mobile-report-title { display: grid; min-height: 36px; place-items: center; margin: 0; padding: 5px 12px; border-bottom: 1px solid #e6e6e6; color: #292929; font-size: 14px; line-height: 1.25; font-weight: 500; text-align: center; }
+.mobile-module-tabs { display: flex; min-height: 34px; align-items: stretch; gap: 0; overflow-x: auto; padding: 0 7px; border-bottom: 1px solid #e5e8e7; scrollbar-width: none; }
+.mobile-module-tabs::-webkit-scrollbar { display: none; }
+.mobile-module-tabs button { flex: 0 0 auto; min-height: 34px; padding: 0 7px; border: 0; border-bottom: 2px solid transparent; color: #687277; background: #fff; font-size: 10px; white-space: nowrap; }
+.mobile-module-tabs button.selected { border-bottom-color: #0bb78f; color: #0bb78f; font-weight: 600; }
+.mobile-category-search { flex: 1 1 0; width: auto; color: #5b6366; }
 .mobile-filter-section { position: relative; z-index: 5; display: block; margin: 0; padding: 8px; border: 0; outline: 0; box-shadow: none; background: #fff; }
-.mobile-filter-row { display: flex; min-height: 28px; align-items: center; justify-content: space-between; gap: 8px; border: 0; outline: 0; box-shadow: none; }
-.mobile-filter-controls { display: flex; min-width: 0; align-items: center; gap: 5px; border: 0; outline: 0; box-shadow: none; }
-.mobile-supplier-search { display: flex; flex: 0 0 122px; width: 122px; min-width: 0; height: 25px; align-items: center; overflow: hidden; border: 1px solid #f7f7f7; border-radius: 2px; background: #f7f7f7; }
-.mobile-supplier-search:focus-within { border-color: #fff; background: #fff; }
-.mobile-supplier-search.selected { border-color: #fff2e2; background: #fff2e2; }
+.mobile-filter-row { display: flex; min-height: 34px; align-items: center; justify-content: space-between; gap: 6px; border: 0; outline: 0; box-shadow: none; }
+.mobile-filter-actions { display: inline-flex; width: 124px; height: 28px; align-items: center; justify-content: space-between; gap: 0; padding-right: 1px; }
+.mobile-filter-controls { display: flex; flex: 1 1 auto; min-width: 0; align-items: center; gap: 5px; border: 0; outline: 0; box-shadow: none; }
+.mobile-supplier-search { display: flex; flex: 0 1 122px; width: 122px; min-width: 0; height: 28px; align-items: center; overflow: hidden; border: 1px solid #0bb78f; border-radius: 3px; background: #fff; }
+.mobile-supplier-search:focus-within { border-color: #08a982; background: #fff; }
+.mobile-supplier-search.selected { border-color: #0bb78f; background: #fff; }
 .mobile-supplier-inline-search { flex: 1 1 auto; width: 0; min-width: 0; height: 23px; padding: 0 6px; border: 0; outline: 0; color: #444; background: transparent; font-size: 10px; }
 .mobile-supplier-inline-search::placeholder { color: #777; }
-.mobile-supplier-search-button { display: grid; flex: 0 0 25px; width: 25px; height: 23px; place-items: center; padding: 0; border: 0; border-left: 1px solid #e3e3e3; color: #0bb78f; background: transparent; }
-.mobile-supplier-search.selected .mobile-supplier-search-button { border-left-color: #f5d2aa; color: #0bb78f; }
-.mobile-time-shortcut { display: inline-flex; flex: 0 0 62px; width: 62px; min-width: 0; height: 25px; align-items: center; justify-content: space-between; gap: 2px; padding: 0 3px 0 5px; border: 1px solid #f5f5f5; border-radius: 2px; color: #666; background: #f5f5f5; font-size: 9px; white-space: nowrap; }
-.mobile-time-shortcut svg { flex: 0 0 auto; width: 12px; height: 12px; padding: 1px; border: 1px solid #a9a9a9; border-radius: 1px; color: #858585; stroke-width: 2; }
-.mobile-time-shortcut.selected { border-color: #f3b26d; color: #e99115; background: #fff2e2; }
-.mobile-time-shortcut.selected svg { border-color: #fb982c; color: #ed850e; }
-.mobile-filter-row .mobile-filter-button { display: grid; flex: 0 0 22px; width: 22px; height: 27px; place-items: center; border: 0; color: #0bb78f; background: transparent; }
+.mobile-supplier-search-button { display: grid; flex: 0 0 24px; width: 24px; height: 24px; place-items: center; padding: 0; border: 0; border-left: 1px solid #e3e3e3; color: #0bb78f; background: transparent; }
+.mobile-supplier-search.selected .mobile-supplier-search-button { border-left-color: #e3e3e3; color: #0bb78f; }
+.mobile-time-shortcut { display: inline-flex; flex: 1 1 auto; width: auto; min-width: 0; height: 28px; align-items: center; justify-content: flex-end; padding: 0 4px 0 0; border: 0; border-radius: 0; color: #00b388; background: #fff; font-size: 12px; line-height: 28px; white-space: nowrap; }
+.mobile-time-shortcut svg { display: none; }
+.mobile-filter-row .mobile-filter-button { display: grid; flex: 0 0 22px; width: 22px; height: 28px; place-items: center; padding: 0; border: 0; color: #687277; background: transparent; }
+.mobile-filter-row .mobile-filter-button svg { width: 20px; height: 18px; overflow: visible; fill: none; stroke: currentColor; stroke-width: 1.55; stroke-linecap: round; stroke-linejoin: round; }
+.mobile-filter-row .mobile-filter-button svg .mobile-filter-indicator { stroke: #00b388; stroke-width: 1.7; }
 .mobile-filter-row .mobile-filter-button.selected { color: #e77d1f; }
 .mobile-filter-dropdown { position: absolute; z-index: 10; top: calc(100% + 2px); left: 0; display: grid; width: min(350px,calc(100vw - 30px)); gap: 11px; padding: 12px; border: 1px solid #d9e1df; border-radius: 4px; background: #fff; box-shadow: 0 4px 13px rgb(30 55 48 / 18%); }
 .mobile-dropdown-presets,.mobile-dialog-presets { display: flex; flex-wrap: wrap; gap: 5px; }
@@ -104,4 +110,4 @@ button { letter-spacing: 0; }
 .mobile-empty { padding: 38px 12px; border: 1px solid #dbe6e2; border-radius: 5px; color: #829094; background: #fff; font-size: 12px; text-align: center; }
 .mobile-bottom-note { padding: 11px 12px; color: #8a9698; font-size: 10px; text-align: center; }
 @media (min-width: 600px) { .mobile-report-app { width: 394px; min-height: 820px; margin: 18px auto; border: 1px solid #d8e1de; box-shadow: 0 3px 16px rgb(31 60 50 / 10%); } }
-@media (max-width: 360px) { .mobile-filter-section { padding-right: 6px; padding-left: 6px; } .mobile-filter-row { gap: 5px; } .mobile-filter-controls { gap: 3px; } .mobile-supplier-search { flex-basis: 112px; width: 112px; } .mobile-supplier-inline-search { padding: 0 4px; font-size: 9px; } .mobile-supplier-search-button { flex-basis: 22px; width: 22px; } .mobile-time-shortcut { flex-basis: 59px; width: 59px; gap: 2px; padding: 0 2px 0 4px; font-size: 8px; } .mobile-time-shortcut svg { width: 11px; height: 11px; } .mobile-filter-row .mobile-filter-button { flex-basis: 20px; width: 20px; } .mobile-material-columns,.mobile-material-row { grid-template-columns: minmax(0,1fr) 38px 48px 58px; } .mobile-filter-dialog-body { gap: 13px; padding: 16px 10px 14px; } .mobile-dialog-field { grid-template-columns: 58px minmax(0,1fr); gap: 5px; font-size: 11px; } .mobile-dialog-field input { height: 39px; padding: 0 5px; font-size: 10px; } .mobile-dialog-date-range { grid-template-columns: minmax(0,1fr) 10px minmax(0,1fr); gap: 3px; } .mobile-date-filter .mobile-dialog-date-range input { padding: 0 3px; font-size: 9px; } .mobile-filter-dialog-actions { gap: 12px; padding: 2px 14px 14px; } }
+@media (max-width: 360px) { .mobile-filter-section { padding-right: 6px; padding-left: 6px; } .mobile-filter-row { gap: 5px; } .mobile-filter-controls { gap: 3px; } .mobile-supplier-search { flex-basis: 112px; width: 112px; } .mobile-supplier-inline-search { padding: 0 4px; font-size: 9px; } .mobile-supplier-search-button { flex-basis: 22px; width: 22px; } .mobile-time-shortcut { flex: 0 0 auto; width: auto; min-width: 0; gap: 0; padding: 0; font-size: 10px; } .mobile-time-shortcut svg { display: none; } .mobile-filter-row .mobile-filter-button { flex-basis: 20px; width: 20px; } .mobile-material-columns,.mobile-material-row { grid-template-columns: minmax(0,1fr) 38px 48px 58px; } .mobile-filter-dialog-body { gap: 13px; padding: 16px 10px 14px; } .mobile-dialog-field { grid-template-columns: 58px minmax(0,1fr); gap: 5px; font-size: 11px; } .mobile-dialog-field input { height: 39px; padding: 0 5px; font-size: 10px; } .mobile-dialog-date-range { grid-template-columns: minmax(0,1fr) 10px minmax(0,1fr); gap: 3px; } .mobile-date-filter .mobile-dialog-date-range input { padding: 0 3px; font-size: 9px; } .mobile-filter-dialog-actions { gap: 12px; padding: 2px 14px 14px; } }

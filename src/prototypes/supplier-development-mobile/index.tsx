@@ -2,7 +2,7 @@
  * @name 新供应商开发进度跟踪（移动端）
  */
 import React, { useMemo, useState } from 'react';
-import { BellOff, ChevronDown, Filter, RotateCcw, Search, Signal, Wifi, X } from 'lucide-react';
+import { BellOff, Search, Signal, Wifi } from 'lucide-react';
 import './style.css';
 
 type OrderLine = { po: string; materialCode: string; material: string; unit: string; quantity: number; unitPrice: number; date: string };
@@ -72,7 +72,7 @@ const initialFilters = createInitialFilters();
 function SupplierCard({ supplier, categories }: { supplier: Supplier; categories: MaterialCategory[] }) {
   return <article className="mobile-supplier-card mobile-category-card">
     <div className="mobile-supplier-head"><h2>{supplier.name}</h2><small>{supplier.code}</small></div>
-    <div className="mobile-category-columns"><span>类别名称</span><span>引入时间</span><span>采购次数</span><span>总量</span></div>
+    <div className="mobile-category-columns"><span>类别名称</span><span>引入时间</span><span>采购次数</span><span>采购总数量</span></div>
     {categories.map(category => {
       const orders = supplier.orders.filter(order => category.materialCodes.includes(order.materialCode) && order.date >= category.maintainedAt);
       const count = new Set(orders.map(order => order.po)).size;
@@ -85,14 +85,11 @@ function SupplierCard({ supplier, categories }: { supplier: Supplier; categories
 export default function SupplierDevelopmentMobile() {
   const [filters, setFilters] = useState<Filters>(initialFilters);
   const [applied, setApplied] = useState<Filters>(initialFilters);
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const [activeDropdown, setActiveDropdown] = useState<ActiveFilterDropdown>(null);
   const visibleSuppliers = suppliers.map(supplier => ({ supplier, categories: supplier.categories.filter(category =>
     (!applied.category || category.name.includes(applied.category) || category.code.includes(applied.category)) &&
     (!applied.categoryFrom || category.maintainedAt >= applied.categoryFrom) && (!applied.categoryTo || category.maintainedAt <= applied.categoryTo)) })).filter(({ supplier, categories }) =>
     (!applied.supplier || supplier.name.includes(applied.supplier) || supplier.code.includes(applied.supplier)) && categories.length > 0);
-  const categoryFilterActive = Boolean(applied.categoryFrom && applied.categoryTo);
-  const hasActiveFilter = Boolean(applied.supplier.trim() || applied.category.trim() || categoryFilterActive);
   const update = (key: keyof Filters, value: string) => setFilters(current => ({ ...current, [key]: value }));
   const setDatePreset = (value: DatePreset) => {
     setFilters(current => {
@@ -102,21 +99,21 @@ export default function SupplierDevelopmentMobile() {
       return { ...current, categoryPreset: value, categoryFrom: range.from, categoryTo: range.to };
     });
   };
-  const closeFilters = () => { setFilters(applied); setFiltersOpen(false); setActiveDropdown(null); };
-  const resetFilters = () => setFilters(createInitialFilters());
-  const applyFilters = () => { setApplied(filters); setFiltersOpen(false); setActiveDropdown(null); };
+  const applyFilters = () => { setApplied(filters); setActiveDropdown(null); };
 
   return <main className="mobile-report-app">
     <div className="mobile-device-status" aria-label="设备状态栏"><span>19:31 <BellOff size={13}/></span><span><Signal size={15}/><Wifi size={16}/><b>98</b></span></div>
     <div className="mobile-top-accent" />
     <div className="mobile-screen-frame"><section className="mobile-screen-panel">
-      <h1 className="mobile-report-title">新供应商开发进度跟踪</h1>
+      <h1 className="mobile-report-title">采购总览</h1>
+      <nav className="mobile-module-tabs" aria-label="采购模块"><button type="button">行情</button><button type="button">价格</button><button type="button" className="selected">新供应商</button><button type="button">采购&使用</button><button type="button">任务跟踪</button><button type="button">工作量统计</button><button type="button">跟进情况</button></nav>
       <section className="mobile-filter-section" aria-label="筛选条件">
         <div className="mobile-filter-row">
           <div className="mobile-filter-controls">
-          <button type="button" className={`mobile-time-shortcut ${categoryFilterActive ? 'selected' : ''}`} aria-expanded={activeDropdown === 'category'} onClick={() => { setFilters(applied); setActiveDropdown(current => current === 'category' ? null : 'category'); }}>{applied.categoryPreset === '近3个月' ? '近3月' : applied.categoryPreset}<ChevronDown size={11}/></button>
+            <div className={`mobile-supplier-search ${filters.supplier.trim() ? 'selected' : ''}`}><input className="mobile-supplier-inline-search" aria-label="按供应商名称模糊搜索" value={filters.supplier} placeholder="供应商名称" onChange={event => update('supplier', event.target.value)} onKeyDown={event => { if (event.key === 'Enter') setApplied(filters); }} /><button type="button" className="mobile-supplier-search-button" aria-label="搜索供应商" onClick={() => setApplied(filters)}><Search size={14}/></button></div>
+            <div className={`mobile-supplier-search mobile-category-search ${filters.category.trim() ? 'selected' : ''}`}><input className="mobile-supplier-inline-search" aria-label="按物料类别模糊搜索" value={filters.category} placeholder="物料类别" onChange={event => update('category', event.target.value)} onKeyDown={event => { if (event.key === 'Enter') setApplied(filters); }} /><button type="button" className="mobile-supplier-search-button" aria-label="搜索物料类别" onClick={() => setApplied(filters)}><Search size={14}/></button></div>
           </div>
-          <button type="button" className={`mobile-filter-button ${hasActiveFilter ? 'selected' : ''}`} aria-label="更多筛选条件" onClick={() => { setFilters(applied); setFiltersOpen(true); }}><Filter size={17}/></button>
+          <div className="mobile-filter-actions"><button type="button" className="mobile-time-shortcut" aria-expanded={activeDropdown === 'category'} onClick={() => { setFilters(applied); setActiveDropdown(current => current === 'category' ? null : 'category'); }}>{applied.categoryPreset === '近3个月' ? '近3月' : applied.categoryPreset}</button><button type="button" className="mobile-filter-button" aria-label="筛选时间" onClick={() => { setFilters(applied); setActiveDropdown(current => current === 'category' ? null : 'category'); }}><svg aria-hidden="true" viewBox="0 0 20 18"><path d="M1.5 2.5h11.2L8.6 7.4v6.1l-3.1-1.7V7.4L1.5 2.5Z"/><path className="mobile-filter-indicator" d="M14 9.2h4.3M14 12.2h4.3"/></svg></button></div>
         </div>
         {activeDropdown && <div className="mobile-filter-dropdown">
           <div className="mobile-dropdown-presets">{datePresets.map(preset => <button type="button" key={preset} className={filters.categoryPreset === preset ? 'selected' : ''} onClick={() => setDatePreset(preset)}>{preset}</button>)}</div>
@@ -127,16 +124,5 @@ export default function SupplierDevelopmentMobile() {
       <section className="mobile-supplier-list" aria-label="供应商物料类别采购汇总">{visibleSuppliers.map(({ supplier, categories }) => <SupplierCard key={supplier.code} supplier={supplier} categories={categories} />)}{visibleSuppliers.length === 0 && <div className="mobile-empty">没有符合条件的记录</div>}</section>
       <footer className="mobile-bottom-note">示例数据 · 按物料类别维护日期累计采购情况</footer>
     </section></div>
-    {filtersOpen && <div className="mobile-filter-scrim" onClick={closeFilters}>
-      <section className="mobile-filter-dialog" role="dialog" aria-modal="true" aria-labelledby="mobile-filter-title" onClick={event => event.stopPropagation()}>
-        <header className="mobile-filter-dialog-header"><h2 id="mobile-filter-title">筛选</h2><button type="button" aria-label="关闭筛选" onClick={closeFilters}><X size={23}/></button></header>
-        <div className="mobile-filter-dialog-body">
-          <label className="mobile-dialog-field"><span>供应商</span><input value={filters.supplier} placeholder="输入供应商名称，支持模糊搜索" onChange={event => update('supplier', event.target.value)} /></label>
-          <label className="mobile-dialog-field"><span>物料类别</span><input value={filters.category} placeholder="输入物料类别，支持模糊搜索" onChange={event => update('category', event.target.value)} /></label>
-          <fieldset className="mobile-date-filter"><div className="mobile-date-filter-heading"><legend>引入时间</legend><div className="mobile-dialog-presets">{datePresets.map(preset => <button type="button" key={preset} className={filters.categoryPreset === preset ? 'selected' : ''} onClick={() => setDatePreset(preset)}>{preset}</button>)}</div></div><div className="mobile-dialog-date-range"><input aria-label="引入开始日期" type="date" value={filters.categoryFrom} disabled={filters.categoryPreset === '不限'} onChange={event => { update('categoryFrom', event.target.value); update('categoryPreset', '自定义'); }} /><b>至</b><input aria-label="引入结束日期" type="date" value={filters.categoryTo} disabled={filters.categoryPreset === '不限'} onChange={event => { update('categoryTo', event.target.value); update('categoryPreset', '自定义'); }} /></div></fieldset>
-        </div>
-        <footer className="mobile-filter-dialog-actions"><button type="button" className="mobile-dialog-reset" onClick={resetFilters}><RotateCcw size={16}/>重置</button><button type="button" className="mobile-dialog-confirm" onClick={applyFilters}><Search size={16}/>确认</button></footer>
-      </section>
-    </div>}
   </main>;
 }
