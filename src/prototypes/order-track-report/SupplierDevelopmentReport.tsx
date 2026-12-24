@@ -104,13 +104,13 @@ export default function SupplierDevelopmentReport({ onBack }: { onBack?: () => v
 
     <section className="supplier-table-section">
       <div className="supplier-table-heading"><div /><div className="supplier-updated">数据更新时间 <b>2026-11-24 09:20</b></div></div>
-      <div className="supplier-table-wrap"><table><colgroup><col className="supplier-name-column" /><col className="supplier-introduced-column" /><col className="supplier-material-column" /><col className="supplier-material-code-column" /><col className="supplier-date-column" /><col className="supplier-number-column" /><col className="supplier-number-column" /></colgroup><thead><tr>
-        <th>供应商名称</th><th>引入时间</th><th>物料描述</th><th>物料编码</th><th>第一次采购时间</th><th>采购次数</th><th>采购总数量</th>
+      <div className="supplier-table-wrap"><table><colgroup><col className="supplier-name-column" /><col className="supplier-introduced-column" /><col className="supplier-material-code-column" /><col className="supplier-material-column" /><col className="supplier-date-column" /><col className="supplier-number-column" /><col className="supplier-number-column" /></colgroup><thead><tr>
+        <th>供应商名称</th><th>引入时间</th><th>物料编码</th><th>物料描述</th><th>第一次采购时间</th><th>采购次数</th><th>采购总数量</th>
       </tr></thead><tbody>{rows.map((row, index) => {
         const firstSupplierRow = index === 0 || rows[index - 1].supplier.code !== row.supplier.code;
         return <tr key={`${row.supplier.code}-${row.materialCode}`}>
           {firstSupplierRow && <><td rowSpan={supplierRowCounts.get(row.supplier.code)}>{row.supplier.name}</td><td rowSpan={supplierRowCounts.get(row.supplier.code)}>{row.supplier.introducedAt}</td></>}
-          <td title={row.material}><strong>{row.material}</strong></td><td>{row.materialCode}</td><td>{row.firstPurchaseDate}</td><td><b className="supplier-order-count">{row.purchaseOrders.size}</b></td><td><b className="supplier-quantity">{row.quantity.toLocaleString()}</b></td>
+          <td>{row.materialCode}</td><td title={row.material}><strong>{row.material}</strong></td><td>{row.firstPurchaseDate}</td><td><b className="supplier-order-count">{row.purchaseOrders.size}</b></td><td><b className="supplier-quantity">{row.quantity.toLocaleString()}</b></td>
         </tr>;
       })}</tbody></table>{rows.length === 0 && <div className="supplier-empty">没有符合条件的记录</div>}</div>
       <div className="supplier-data-note">当前为交互示例数据。统计供应商引入日期之后的物料采购情况，采购次数按采购订单号去重。</div>
