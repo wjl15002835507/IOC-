@@ -50,8 +50,8 @@ const sampleSuppliers: Supplier[] = [
     { number: 'PO-261112-014', materialCode: '117000001', material: '直径1.4钢丝', unit: '张', quantity: 480, unitPrice: 165, date: '2026-11-12' },
   ] },
   { code: 'V208691', name: '宁波力拓照明科技有限公司', introducedAt: '2026-10-28', officialAt: '2026-11-04', categories: [{ code: 'MC-7002', name: '灯具类', maintainedAt: '2026-10-28', materialCodes: ['205009815'] }], orders: [
-    { number: 'PO-261110-027', materialCode: '205009815', material: 'MX-203眉线立铣金刚石刀', unit: '套', quantity: 240, unitPrice: 42.5, date: '2026-11-10' },
-    { number: 'PO-261119-005', materialCode: '205009815', material: 'MX-203眉线立铣金刚石刀', unit: '套', quantity: 360, unitPrice: 41.8, date: '2026-11-19' },
+    { number: 'PO-261110-027', materialCode: '205009815', material: '专项刀具MX-203眉线立铣金刚石刀', unit: '套', quantity: 240, unitPrice: 42.5, date: '2026-11-10' },
+    { number: 'PO-261119-005', materialCode: '205009815', material: '专项刀具MX-203眉线立铣金刚石刀', unit: '套', quantity: 360, unitPrice: 41.8, date: '2026-11-19' },
   ] },
   { code: 'V208704', name: '佛山森屿五金制品厂', introducedAt: '2026-11-06', officialAt: '2026-11-12', categories: [{ code: 'MC-1001', name: '五金配件', maintainedAt: '2026-11-06', materialCodes: ['301002596'] }], orders: [
     { number: 'PO-261116-012', materialCode: '301002596', material: '智能灯控模块 A3 专项备料', unit: '套', quantity: 1800, unitPrice: 0.85, date: '2026-11-16' },
@@ -96,7 +96,7 @@ export default function SupplierDevelopmentReport({ onBack }: { onBack?: () => v
       <div className="supplier-filter-grid">
         <label className="supplier-maintained-filter"><span>引入时间</span><div className="supplier-date-range"><input type="date" value={filters.introducedFrom} onChange={event => update('introducedFrom', event.target.value)} /><b>至</b><input type="date" value={filters.introducedTo} onChange={event => update('introducedTo', event.target.value)} /></div></label>
         <label className="supplier-keyword"><span>供应商</span><input value={filters.supplier} placeholder="名称或编码" onChange={event => update('supplier', event.target.value)} /></label>
-        <label><span>物料</span><input value={filters.material} placeholder="名称或编码" onChange={event => update('material', event.target.value)} /></label>
+        <label><span>物料</span><input value={filters.material} placeholder="描述或编码" onChange={event => update('material', event.target.value)} /></label>
         <div className="supplier-actions"><button type="button" className="supplier-query" onClick={() => setApplied(filters)}><Search size={15} />查询</button><button type="button" className="supplier-reset" onClick={() => { setFilters(initialFilters); setApplied(initialFilters); }}><RotateCcw size={14} />重置</button></div>
       </div>
       <div className="supplier-filter-hint"><span>引入时间默认近三个月</span><span>采购汇总从供应商引入日期起累计</span></div>
@@ -105,12 +105,12 @@ export default function SupplierDevelopmentReport({ onBack }: { onBack?: () => v
     <section className="supplier-table-section">
       <div className="supplier-table-heading"><div /><div className="supplier-updated">数据更新时间 <b>2026-11-24 09:20</b></div></div>
       <div className="supplier-table-wrap"><table><colgroup><col className="supplier-name-column" /><col className="supplier-introduced-column" /><col className="supplier-material-column" /><col className="supplier-material-code-column" /><col className="supplier-date-column" /><col className="supplier-number-column" /><col className="supplier-number-column" /></colgroup><thead><tr>
-        <th>供应商名称</th><th>引入时间</th><th>物料名称</th><th>物料编码</th><th>第一次采购时间</th><th>采购次数</th><th>采购总数量</th>
+        <th>供应商名称</th><th>引入时间</th><th>物料描述</th><th>物料编码</th><th>第一次采购时间</th><th>采购次数</th><th>采购总数量</th>
       </tr></thead><tbody>{rows.map((row, index) => {
         const firstSupplierRow = index === 0 || rows[index - 1].supplier.code !== row.supplier.code;
         return <tr key={`${row.supplier.code}-${row.materialCode}`}>
           {firstSupplierRow && <><td rowSpan={supplierRowCounts.get(row.supplier.code)}>{row.supplier.name}</td><td rowSpan={supplierRowCounts.get(row.supplier.code)}>{row.supplier.introducedAt}</td></>}
-          <td><strong>{row.material}</strong></td><td>{row.materialCode}</td><td>{row.firstPurchaseDate}</td><td><b className="supplier-order-count">{row.purchaseOrders.size}</b></td><td><b className="supplier-quantity">{row.quantity.toLocaleString()}</b></td>
+          <td title={row.material}><strong>{row.material}</strong></td><td>{row.materialCode}</td><td>{row.firstPurchaseDate}</td><td><b className="supplier-order-count">{row.purchaseOrders.size}</b></td><td><b className="supplier-quantity">{row.quantity.toLocaleString()}</b></td>
         </tr>;
       })}</tbody></table>{rows.length === 0 && <div className="supplier-empty">没有符合条件的记录</div>}</div>
       <div className="supplier-data-note">当前为交互示例数据。统计供应商引入日期之后的物料采购情况，采购次数按采购订单号去重。</div>

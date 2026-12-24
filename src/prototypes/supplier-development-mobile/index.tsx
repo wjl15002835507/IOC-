@@ -35,8 +35,8 @@ const suppliers: Supplier[] = [
     { po: 'PO-261112-014', materialCode: '117000001', material: '直径1.4钢丝', unit: '张', quantity: 480, unitPrice: 165, date: '2026-11-12' },
   ] },
   { code: 'V208691', name: '宁波力拓照明科技有限公司', introducedAt: '2026-10-28', officialAt: '2026-11-04', categories: [{ code: 'MC-7002', name: '灯具类', maintainedAt: '2026-10-28', materialCodes: ['205009815'] }], orders: [
-    { po: 'PO-261110-027', materialCode: '205009815', material: 'MX-203眉线立铣金刚石刀', unit: '套', quantity: 240, unitPrice: 42.5, date: '2026-11-10' },
-    { po: 'PO-261119-005', materialCode: '205009815', material: 'MX-203眉线立铣金刚石刀', unit: '套', quantity: 360, unitPrice: 41.8, date: '2026-11-19' },
+    { po: 'PO-261110-027', materialCode: '205009815', material: '专项刀具MX-203眉线立铣金刚石刀', unit: '套', quantity: 240, unitPrice: 42.5, date: '2026-11-10' },
+    { po: 'PO-261119-005', materialCode: '205009815', material: '专项刀具MX-203眉线立铣金刚石刀', unit: '套', quantity: 360, unitPrice: 41.8, date: '2026-11-19' },
   ] },
   { code: 'V208704', name: '佛山森屿五金制品厂', introducedAt: '2026-11-06', officialAt: '2026-11-12', categories: [{ code: 'MC-1001', name: '五金配件', maintainedAt: '2026-11-06', materialCodes: ['301002596'] }], orders: [
     { po: 'PO-261116-012', materialCode: '301002596', material: '智能灯控模块 A3 专项备料', unit: '套', quantity: 1800, unitPrice: 0.85, date: '2026-11-16' },
@@ -100,7 +100,7 @@ function getMaterialSummaries(supplier: Supplier): MaterialSummary[] {
 function SupplierCard({ supplier, materials }: { supplier: Supplier; materials: MaterialSummary[] }) {
   return <article className="mobile-supplier-card mobile-category-card">
     <div className="mobile-supplier-head"><h2>{supplier.name}</h2><time dateTime={supplier.introducedAt}>引入时间 {supplier.introducedAt}</time></div>
-    <div className="mobile-category-columns"><span>物料名称</span><span>第一次采购时间</span><span>采购次数</span><span>采购总数量</span></div>
+    <div className="mobile-category-columns"><span>物料描述</span><span>第一次采购时间</span><span>采购次数</span><span>采购总数量</span></div>
     {materials.map(material => <div className="mobile-category-row" key={material.materialCode}><span><b>{material.material}</b></span><time>{material.firstPurchaseDate}</time><b>{material.purchaseOrders.size}</b><b>{material.quantity.toLocaleString()}</b></div>)}
   </article>;
 }
@@ -134,7 +134,7 @@ export default function SupplierDevelopmentMobile() {
         <div className="mobile-filter-row">
           <div className="mobile-filter-controls">
             <div className={`mobile-supplier-search ${filters.supplier.trim() ? 'selected' : ''}`}><input className="mobile-supplier-inline-search" aria-label="按供应商名称模糊搜索" value={filters.supplier} placeholder="供应商名称" onChange={event => update('supplier', event.target.value)} onKeyDown={event => { if (event.key === 'Enter') setApplied(filters); }} /><button type="button" className="mobile-supplier-search-button" aria-label="搜索供应商" onClick={() => setApplied(filters)}><Search size={14}/></button></div>
-            <div className={`mobile-supplier-search mobile-category-search ${filters.material.trim() ? 'selected' : ''}`}><input className="mobile-supplier-inline-search" aria-label="按物料名称模糊搜索" value={filters.material} placeholder="物料名称" onChange={event => update('material', event.target.value)} onKeyDown={event => { if (event.key === 'Enter') setApplied(filters); }} /><button type="button" className="mobile-supplier-search-button" aria-label="搜索物料" onClick={() => setApplied(filters)}><Search size={14}/></button></div>
+            <div className={`mobile-supplier-search mobile-category-search ${filters.material.trim() ? 'selected' : ''}`}><input className="mobile-supplier-inline-search" aria-label="按物料描述模糊搜索" value={filters.material} placeholder="物料描述" onChange={event => update('material', event.target.value)} onKeyDown={event => { if (event.key === 'Enter') setApplied(filters); }} /><button type="button" className="mobile-supplier-search-button" aria-label="搜索物料" onClick={() => setApplied(filters)}><Search size={14}/></button></div>
           </div>
           <div className="mobile-filter-actions"><button type="button" className="mobile-time-shortcut" aria-expanded={activeDropdown === 'supplier'} onClick={() => { setFilters(applied); setActiveDropdown(current => current === 'supplier' ? null : 'supplier'); }}>{applied.supplierPreset}</button><button type="button" className="mobile-filter-button" aria-label="筛选引入时间" onClick={() => { setFilters(applied); setActiveDropdown(current => current === 'supplier' ? null : 'supplier'); }}><svg aria-hidden="true" viewBox="0 0 20 18"><path d="M1.5 2.5h11.2L8.6 7.4v6.1l-3.1-1.7V7.4L1.5 2.5Z"/><path className="mobile-filter-indicator" d="M14 9.2h4.3M14 12.2h4.3"/></svg></button></div>
         </div>
