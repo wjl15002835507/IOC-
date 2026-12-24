@@ -99,9 +99,9 @@ function getMaterialSummaries(supplier: Supplier): MaterialSummary[] {
 
 function SupplierCard({ supplier, materials }: { supplier: Supplier; materials: MaterialSummary[] }) {
   return <article className="mobile-supplier-card mobile-category-card">
-    <div className="mobile-supplier-head"><h2>{supplier.name}</h2><small>{supplier.code}</small></div>
-    <div className="mobile-category-columns"><span>物料名称</span><span>第一次采购时间</span><span>采购次数</span><span>采购总数量</span></div>
-    {materials.map(material => <div className="mobile-category-row" key={material.materialCode}><span><b>{material.material}</b></span><time>{material.firstPurchaseDate}</time><b>{material.purchaseOrders.size}</b><b>{material.quantity.toLocaleString()}</b></div>)}
+    <div className="mobile-supplier-head"><h2>{supplier.name}</h2></div>
+    <div className="mobile-category-columns"><span>物料名称</span><span>引入时间</span><span>第一次采购时间</span><span>采购次数</span><span>采购总数量</span></div>
+    {materials.map(material => <div className="mobile-category-row" key={material.materialCode}><span><b>{material.material}</b></span><time>{supplier.introducedAt}</time><time>{material.firstPurchaseDate}</time><b>{material.purchaseOrders.size}</b><b>{material.quantity.toLocaleString()}</b></div>)}
   </article>;
 }
 
@@ -136,20 +136,20 @@ export default function SupplierDevelopmentMobile() {
             <div className={`mobile-supplier-search ${filters.supplier.trim() ? 'selected' : ''}`}><input className="mobile-supplier-inline-search" aria-label="按供应商名称模糊搜索" value={filters.supplier} placeholder="供应商名称" onChange={event => update('supplier', event.target.value)} onKeyDown={event => { if (event.key === 'Enter') setApplied(filters); }} /><button type="button" className="mobile-supplier-search-button" aria-label="搜索供应商" onClick={() => setApplied(filters)}><Search size={14}/></button></div>
             <div className={`mobile-supplier-search mobile-category-search ${filters.material.trim() ? 'selected' : ''}`}><input className="mobile-supplier-inline-search" aria-label="按物料名称模糊搜索" value={filters.material} placeholder="物料名称" onChange={event => update('material', event.target.value)} onKeyDown={event => { if (event.key === 'Enter') setApplied(filters); }} /><button type="button" className="mobile-supplier-search-button" aria-label="搜索物料" onClick={() => setApplied(filters)}><Search size={14}/></button></div>
           </div>
-          <div className="mobile-filter-actions"><button type="button" className="mobile-time-shortcut" aria-expanded={activeDropdown === 'supplier'} onClick={() => { setFilters(applied); setActiveDropdown(current => current === 'supplier' ? null : 'supplier'); }}>{applied.supplierPreset}</button><button type="button" className="mobile-filter-button" aria-label="筛选供应商建档时间" onClick={() => { setFilters(applied); setActiveDropdown(current => current === 'supplier' ? null : 'supplier'); }}><svg aria-hidden="true" viewBox="0 0 20 18"><path d="M1.5 2.5h11.2L8.6 7.4v6.1l-3.1-1.7V7.4L1.5 2.5Z"/><path className="mobile-filter-indicator" d="M14 9.2h4.3M14 12.2h4.3"/></svg></button></div>
+          <div className="mobile-filter-actions"><button type="button" className="mobile-time-shortcut" aria-expanded={activeDropdown === 'supplier'} onClick={() => { setFilters(applied); setActiveDropdown(current => current === 'supplier' ? null : 'supplier'); }}>{applied.supplierPreset}</button><button type="button" className="mobile-filter-button" aria-label="筛选引入时间" onClick={() => { setFilters(applied); setActiveDropdown(current => current === 'supplier' ? null : 'supplier'); }}><svg aria-hidden="true" viewBox="0 0 20 18"><path d="M1.5 2.5h11.2L8.6 7.4v6.1l-3.1-1.7V7.4L1.5 2.5Z"/><path className="mobile-filter-indicator" d="M14 9.2h4.3M14 12.2h4.3"/></svg></button></div>
         </div>
         {activeDropdown && <div className="mobile-filter-scrim" onClick={() => setActiveDropdown(null)}>
           <section className="mobile-time-sheet" role="dialog" aria-modal="true" aria-label="时间筛选" onClick={event => event.stopPropagation()}>
             <h2>快速搜索</h2>
             <div className="mobile-time-presets">{datePresets.map(preset => <button type="button" key={preset} className={filters.supplierPreset === preset ? 'selected' : ''} onClick={() => setDatePreset(preset)}>{preset}</button>)}</div>
             <h3>日期选择</h3>
-            <div className="mobile-sheet-date-row"><CalendarDays size={24} aria-hidden="true" /><strong>建档时间</strong><input aria-label="供应商建档开始日期" type="date" value={filters.supplierFrom} disabled={filters.supplierPreset === '不限'} onChange={event => { update('supplierFrom', event.target.value); update('supplierPreset', '自定义'); }} /><b>至</b><input aria-label="供应商建档结束日期" type="date" value={filters.supplierTo} disabled={filters.supplierPreset === '不限'} onChange={event => { update('supplierTo', event.target.value); update('supplierPreset', '自定义'); }} /><button type="button" aria-label="重置日期" onClick={() => setDatePreset('近90天')}><RotateCcw size={20} /></button></div>
+            <div className="mobile-sheet-date-row"><CalendarDays size={24} aria-hidden="true" /><strong>引入时间</strong><input aria-label="引入开始日期" type="date" value={filters.supplierFrom} disabled={filters.supplierPreset === '不限'} onChange={event => { update('supplierFrom', event.target.value); update('supplierPreset', '自定义'); }} /><b>至</b><input aria-label="引入结束日期" type="date" value={filters.supplierTo} disabled={filters.supplierPreset === '不限'} onChange={event => { update('supplierTo', event.target.value); update('supplierPreset', '自定义'); }} /><button type="button" aria-label="重置日期" onClick={() => setDatePreset('近90天')}><RotateCcw size={20} /></button></div>
             <div className="mobile-sheet-actions"><button type="button" onClick={() => setDatePreset('近90天')}>重置</button><button type="button" className="confirm" onClick={applyFilters}>确定</button></div>
           </section>
         </div>}
       </section>
       <section className="mobile-supplier-list" aria-label="供应商物料采购汇总">{visibleSuppliers.map(({ supplier, materials }) => <SupplierCard key={supplier.code} supplier={supplier} materials={materials} />)}{visibleSuppliers.length === 0 && <div className="mobile-empty">没有符合条件的记录</div>}</section>
-      <footer className="mobile-bottom-note">示例数据 · 按供应商建档日期累计采购情况</footer>
+      <footer className="mobile-bottom-note">示例数据 · 按供应商引入日期累计采购情况</footer>
     </section></div>
   </main>;
 }
