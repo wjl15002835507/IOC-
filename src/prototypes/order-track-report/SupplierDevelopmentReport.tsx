@@ -5,8 +5,8 @@ import './supplier-development-report.css';
 type Order = { number: string; materialCode: string; material: string; unit: string; quantity: number; unitPrice: number; date: string };
 type MaterialCategory = { code: string; name: string; maintainedAt: string; materialCodes: string[] };
 type Supplier = { code: string; name: string; introducedAt: string; officialAt: string; categories: MaterialCategory[]; orders: Order[] };
-type ReportFilters = { supplier: string; category: string; maintainedFrom: string; maintainedTo: string };
-type ReportRow = { supplier: Supplier; category: MaterialCategory; purchaseOrders: Set<string>; quantity: number };
+type ReportFilters = { supplier: string; material: string; introducedFrom: string; introducedTo: string };
+type ReportRow = { supplier: Supplier; materialCode: string; material: string; firstPurchaseDate: string; purchaseOrders: Set<string>; quantity: number };
 
 function toDateInputValue(date: Date) {
   const year = date.getFullYear();
@@ -25,7 +25,7 @@ function getRecentThreeMonths() {
 
 function createInitialFilters(): ReportFilters {
   const recentRange = getRecentThreeMonths();
-  return { supplier: '', category: '', maintainedFrom: recentRange.from, maintainedTo: recentRange.to };
+  return { supplier: '', material: '', introducedFrom: recentRange.from, introducedTo: recentRange.to };
 }
 
 const sampleSuppliers: Supplier[] = [
@@ -65,12 +65,20 @@ const within = (value: string, from: string, to: string) => value >= from && val
 function getRows(filters: ReportFilters): ReportRow[] {
   return sampleSuppliers.flatMap(supplier => {
     if (!supplier.name.includes(filters.supplier) && !supplier.code.includes(filters.supplier)) return [];
-    return supplier.categories.flatMap(category => {
-      if (!within(category.maintainedAt, filters.maintainedFrom, filters.maintainedTo)) return [];
-      if (filters.category && !category.name.includes(filters.category) && !category.code.includes(filters.category)) return [];
-      const orders = supplier.orders.filter(order => category.materialCodes.includes(order.materialCode) && order.date >= category.maintainedAt);
-      return [{ supplier, category, purchaseOrders: new Set(orders.map(order => order.number)), quantity: orders.reduce((sum, order) => sum + order.quantity, 0) }];
+    if (!within(supplier.introducedAt, filters.introducedFrom, filters.introducedTo)) return [];
+    const materialOrders = new Map<string, Order[]>();
+    supplier.orders.filter(order => order.date >= supplier.introducedAt).forEach(order => {
+      if (filters.material && !order.material.includes(filters.material) && !order.materialCode.includes(filters.material)) return;
+      materialOrders.set(order.materialCode, [...(materialOrders.get(order.materialCode) || []), order]);
     });
+    return Array.from(materialOrders.entries()).map(([materialCode, orders]) => ({
+      supplier,
+      materialCode,
+      material: orders[0].material,
+      firstPurchaseDate: orders.reduce((first, order) => order.date < first ? order.date : first, orders[0].date),
+      purchaseOrders: new Set(orders.map(order => order.number)),
+      quantity: orders.reduce((sum, order) => sum + order.quantity, 0),
+    }));
   });
 }
 
@@ -86,26 +94,26 @@ export default function SupplierDevelopmentReport({ onBack }: { onBack?: () => v
 
     <section className="supplier-filter-panel" aria-label="筛选条件">
       <div className="supplier-filter-grid">
-        <label className="supplier-maintained-filter"><span>类别引入时间</span><div className="supplier-date-range"><input type="date" value={filters.maintainedFrom} onChange={event => update('maintainedFrom', event.target.value)} /><b>至</b><input type="date" value={filters.maintainedTo} onChange={event => update('maintainedTo', event.target.value)} /></div></label>
+        <label className="supplier-maintained-filter"><span>供应商建档时间</span><div className="supplier-date-range"><input type="date" value={filters.introducedFrom} onChange={event => update('introducedFrom', event.target.value)} /><b>至</b><input type="date" value={filters.introducedTo} onChange={event => update('introducedTo', event.target.value)} /></div></label>
         <label className="supplier-keyword"><span>供应商</span><input value={filters.supplier} placeholder="名称或编码" onChange={event => update('supplier', event.target.value)} /></label>
-        <label><span>物料类别</span><input value={filters.category} placeholder="名称或编码" onChange={event => update('category', event.target.value)} /></label>
+        <label><span>物料</span><input value={filters.material} placeholder="名称或编码" onChange={event => update('material', event.target.value)} /></label>
         <div className="supplier-actions"><button type="button" className="supplier-query" onClick={() => setApplied(filters)}><Search size={15} />查询</button><button type="button" className="supplier-reset" onClick={() => { setFilters(initialFilters); setApplied(initialFilters); }}><RotateCcw size={14} />重置</button></div>
       </div>
-      <div className="supplier-filter-hint"><span>类别引入时间默认近三个月</span><span>采购汇总从供应商新增该类别的维护日期起累计</span></div>
+      <div className="supplier-filter-hint"><span>供应商建档时间默认近三个月</span><span>采购汇总从供应商建档日期起累计</span></div>
     </section>
 
     <section className="supplier-table-section">
       <div className="supplier-table-heading"><div /><div className="supplier-updated">数据更新时间 <b>2026-11-24 09:20</b></div></div>
-      <div className="supplier-table-wrap"><table><colgroup><col className="supplier-name-column" /><col className="supplier-code-column" /><col className="supplier-material-column" /><col className="supplier-date-column" /><col className="supplier-number-column" /><col className="supplier-number-column" /></colgroup><thead><tr>
-        <th>供应商名称</th><th>供应商编码</th><th>物料采购类别</th><th>引入时间</th><th>采购次数</th><th>采购总数量</th>
+      <div className="supplier-table-wrap"><table><colgroup><col className="supplier-name-column" /><col className="supplier-code-column" /><col className="supplier-material-column" /><col className="supplier-material-code-column" /><col className="supplier-date-column" /><col className="supplier-number-column" /><col className="supplier-number-column" /></colgroup><thead><tr>
+        <th>供应商名称</th><th>供应商编码</th><th>物料名称</th><th>物料编码</th><th>第一次采购时间</th><th>采购次数</th><th>采购总数量</th>
       </tr></thead><tbody>{rows.map((row, index) => {
         const firstSupplierRow = index === 0 || rows[index - 1].supplier.code !== row.supplier.code;
-        return <tr key={`${row.supplier.code}-${row.category.code}`}>
+        return <tr key={`${row.supplier.code}-${row.materialCode}`}>
           {firstSupplierRow && <><td rowSpan={supplierRowCounts.get(row.supplier.code)}>{row.supplier.name}</td><td rowSpan={supplierRowCounts.get(row.supplier.code)}>{row.supplier.code}</td></>}
-          <td><strong>{row.category.name}</strong></td><td>{row.category.maintainedAt}</td><td><b className="supplier-order-count">{row.purchaseOrders.size}</b></td><td><b className="supplier-quantity">{row.quantity.toLocaleString()}</b></td>
+          <td><strong>{row.material}</strong></td><td>{row.materialCode}</td><td>{row.firstPurchaseDate}</td><td><b className="supplier-order-count">{row.purchaseOrders.size}</b></td><td><b className="supplier-quantity">{row.quantity.toLocaleString()}</b></td>
         </tr>;
       })}</tbody></table>{rows.length === 0 && <div className="supplier-empty">没有符合条件的记录</div>}</div>
-      <div className="supplier-data-note">当前为交互示例数据。采购数量不按单位拆分，统计从供应商新增物料类别的维护日期起累计至今。</div>
+      <div className="supplier-data-note">当前为交互示例数据。统计供应商建档日期之后的物料采购情况，采购次数按采购订单号去重。</div>
     </section>
   </div>;
 }
