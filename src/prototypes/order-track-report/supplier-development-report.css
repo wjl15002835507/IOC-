@@ -25,7 +25,7 @@
 .supplier-updated { white-space: nowrap; }
 .supplier-updated b { margin-left: 4px; color: #677579; font-weight: 500; }
 .supplier-table-wrap { min-height: 0; flex: 1; width: 100%; overflow: auto; }
-.supplier-table-wrap table { width: 100%; min-width: 1010px; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 12px; }
+.supplier-table-wrap table { width: 100%; min-width: 1070px; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 12px; }
 .supplier-name-column { width: 220px; }
 .supplier-introduced-column { width: 120px; }
 .supplier-material-column { width: 200px; }

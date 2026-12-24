@@ -6,7 +6,7 @@ type Order = { number: string; materialCode: string; material: string; unit: str
 type MaterialCategory = { code: string; name: string; maintainedAt: string; materialCodes: string[] };
 type Supplier = { code: string; name: string; introducedAt: string; officialAt: string; categories: MaterialCategory[]; orders: Order[] };
 type ReportFilters = { supplier: string; material: string; introducedFrom: string; introducedTo: string };
-type ReportRow = { supplier: Supplier; materialCode: string; material: string; firstPurchaseDate: string; purchaseOrders: Set<string>; quantity: number };
+type ReportRow = { supplier: Supplier; materialCode: string; material: string; unit: string; firstPurchaseDate: string; purchaseOrders: Set<string>; quantity: number };
 
 function toDateInputValue(date: Date) {
   const year = date.getFullYear();
@@ -75,6 +75,7 @@ function getRows(filters: ReportFilters): ReportRow[] {
       supplier,
       materialCode,
       material: orders[0].material,
+      unit: orders[0].unit,
       firstPurchaseDate: orders.reduce((first, order) => order.date < first ? order.date : first, orders[0].date),
       purchaseOrders: new Set(orders.map(order => order.number)),
       quantity: orders.reduce((sum, order) => sum + order.quantity, 0),
@@ -104,13 +105,13 @@ export default function SupplierDevelopmentReport({ onBack }: { onBack?: () => v
 
     <section className="supplier-table-section">
       <div className="supplier-table-heading"><div /><div className="supplier-updated">数据更新时间 <b>2026-11-24 09:20</b></div></div>
-      <div className="supplier-table-wrap"><table><colgroup><col className="supplier-name-column" /><col className="supplier-introduced-column" /><col className="supplier-material-code-column" /><col className="supplier-material-column" /><col className="supplier-date-column" /><col className="supplier-number-column" /><col className="supplier-number-column" /></colgroup><thead><tr>
-        <th>供应商名称</th><th>引入时间</th><th>物料编码</th><th>物料描述</th><th>第一次采购时间</th><th>采购次数</th><th>采购总数量</th>
+      <div className="supplier-table-wrap"><table><colgroup><col className="supplier-name-column" /><col className="supplier-introduced-column" /><col className="supplier-material-code-column" /><col className="supplier-material-column" /><col className="supplier-unit-column" /><col className="supplier-date-column" /><col className="supplier-number-column" /><col className="supplier-number-column" /></colgroup><thead><tr>
+        <th>供应商名称</th><th>引入时间</th><th>物料编码</th><th>物料描述</th><th>单位</th><th>第一次采购时间</th><th>采购次数</th><th>采购总数量</th>
       </tr></thead><tbody>{rows.map((row, index) => {
         const firstSupplierRow = index === 0 || rows[index - 1].supplier.code !== row.supplier.code;
         return <tr key={`${row.supplier.code}-${row.materialCode}`}>
           {firstSupplierRow && <><td rowSpan={supplierRowCounts.get(row.supplier.code)}>{row.supplier.name}</td><td rowSpan={supplierRowCounts.get(row.supplier.code)}>{row.supplier.introducedAt}</td></>}
-          <td>{row.materialCode}</td><td title={row.material}><strong>{row.material}</strong></td><td>{row.firstPurchaseDate}</td><td><b className="supplier-order-count">{row.purchaseOrders.size}</b></td><td><b className="supplier-quantity">{row.quantity.toLocaleString()}</b></td>
+          <td>{row.materialCode}</td><td title={row.material}><strong>{row.material}</strong></td><td>{row.unit}</td><td>{row.firstPurchaseDate}</td><td><b className="supplier-order-count">{row.purchaseOrders.size}</b></td><td><b className="supplier-quantity">{row.quantity.toLocaleString()}</b></td>
         </tr>;
       })}</tbody></table>{rows.length === 0 && <div className="supplier-empty">没有符合条件的记录</div>}</div>
       <div className="supplier-data-note">当前为交互示例数据。统计供应商引入日期之后的物料采购情况，采购次数按采购订单号去重。</div>
