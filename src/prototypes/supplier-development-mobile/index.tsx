@@ -2,13 +2,13 @@
  * @name 新供应商开发进度跟踪（移动端）
  */
 import React, { useMemo, useState } from 'react';
-import { BellOff, Search, Signal, Wifi } from 'lucide-react';
+import { BellOff, CalendarDays, RotateCcw, Search, Signal, Wifi } from 'lucide-react';
 import './style.css';
 
 type OrderLine = { po: string; materialCode: string; material: string; unit: string; quantity: number; unitPrice: number; date: string };
 type MaterialCategory = { code: string; name: string; maintainedAt: string; materialCodes: string[] };
 type Supplier = { code: string; name: string; introducedAt: string; officialAt: string; categories: MaterialCategory[]; orders: OrderLine[] };
-type DatePreset = '不限' | '近1个月' | '近3个月' | '近6个月' | '近1年' | '自定义';
+type DatePreset = '不限' | '近7天' | '近30天' | '近60天' | '近90天' | '上一个月' | '上两个月' | '上一年' | '今年' | '自定义';
 type Filters = { supplier: string; category: string; categoryPreset: DatePreset; categoryFrom: string; categoryTo: string };
 type ActiveFilterDropdown = 'category' | null;
 
@@ -43,8 +43,7 @@ const suppliers: Supplier[] = [
   ] },
 ];
 
-const datePresets: DatePreset[] = ['不限', '近1个月', '近3个月', '近6个月', '近1年', '自定义'];
-const presetMonths: Partial<Record<DatePreset, number>> = { '近1个月': 1, '近3个月': 3, '近6个月': 6, '近1年': 12 };
+const datePresets: DatePreset[] = ['近7天', '近30天', '近60天', '近90天', '上一个月', '上两个月', '上一年', '今年'];
 
 function toDateInputValue(date: Date) {
   const year = date.getFullYear();
@@ -55,16 +54,30 @@ function toDateInputValue(date: Date) {
 
 function getRangeForPreset(preset: Exclude<DatePreset, '自定义'>, today = new Date()) {
   const end = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-  const startDay = end.getDate();
-  const startMonth = new Date(end.getFullYear(), end.getMonth() - (presetMonths[preset] || 3), 1);
-  const lastDayOfStartMonth = new Date(startMonth.getFullYear(), startMonth.getMonth() + 1, 0).getDate();
-  startMonth.setDate(Math.min(startDay, lastDayOfStartMonth));
-  return { from: toDateInputValue(startMonth), to: toDateInputValue(end) };
+  const dayRanges: Partial<Record<DatePreset, number>> = { '近7天': 7, '近30天': 30, '近60天': 60, '近90天': 90 };
+  if (dayRanges[preset]) {
+    const start = new Date(end);
+    start.setDate(start.getDate() - dayRanges[preset]! + 1);
+    return { from: toDateInputValue(start), to: toDateInputValue(end) };
+  }
+  if (preset === '上一个月' || preset === '上两个月') {
+    const monthOffset = preset === '上一个月' ? 1 : 2;
+    const start = new Date(end.getFullYear(), end.getMonth() - monthOffset, 1);
+    const finish = new Date(end.getFullYear(), end.getMonth() - (monthOffset - 1), 0);
+    return { from: toDateInputValue(start), to: toDateInputValue(finish) };
+  }
+  if (preset === '上一年') {
+    return { from: `${end.getFullYear() - 1}-01-01`, to: `${end.getFullYear() - 1}-12-31` };
+  }
+  if (preset === '今年') {
+    return { from: `${end.getFullYear()}-01-01`, to: toDateInputValue(end) };
+  }
+  return { from: '', to: '' };
 }
 
 function createInitialFilters(): Filters {
-  const recentRange = getRangeForPreset('近3个月');
-  return { supplier: '', category: '', categoryPreset: '近3个月', categoryFrom: recentRange.from, categoryTo: recentRange.to };
+  const recentRange = getRangeForPreset('近90天');
+  return { supplier: '', category: '', categoryPreset: '近90天', categoryFrom: recentRange.from, categoryTo: recentRange.to };
 }
 
 const initialFilters = createInitialFilters();
@@ -72,7 +85,7 @@ const initialFilters = createInitialFilters();
 function SupplierCard({ supplier, categories }: { supplier: Supplier; categories: MaterialCategory[] }) {
   return <article className="mobile-supplier-card mobile-category-card">
     <div className="mobile-supplier-head"><h2>{supplier.name}</h2><small>{supplier.code}</small></div>
-    <div className="mobile-category-columns"><span>类别名称</span><span>引入时间</span><span>采购次数</span><span>采购总数量</span></div>
+    <div className="mobile-category-columns"><span>采购类别</span><span>引入时间</span><span>采购次数</span><span>采购总数量</span></div>
     {categories.map(category => {
       const orders = supplier.orders.filter(order => category.materialCodes.includes(order.materialCode) && order.date >= category.maintainedAt);
       const count = new Set(orders.map(order => order.po)).size;
@@ -113,12 +126,16 @@ export default function SupplierDevelopmentMobile() {
             <div className={`mobile-supplier-search ${filters.supplier.trim() ? 'selected' : ''}`}><input className="mobile-supplier-inline-search" aria-label="按供应商名称模糊搜索" value={filters.supplier} placeholder="供应商名称" onChange={event => update('supplier', event.target.value)} onKeyDown={event => { if (event.key === 'Enter') setApplied(filters); }} /><button type="button" className="mobile-supplier-search-button" aria-label="搜索供应商" onClick={() => setApplied(filters)}><Search size={14}/></button></div>
             <div className={`mobile-supplier-search mobile-category-search ${filters.category.trim() ? 'selected' : ''}`}><input className="mobile-supplier-inline-search" aria-label="按物料类别模糊搜索" value={filters.category} placeholder="物料类别" onChange={event => update('category', event.target.value)} onKeyDown={event => { if (event.key === 'Enter') setApplied(filters); }} /><button type="button" className="mobile-supplier-search-button" aria-label="搜索物料类别" onClick={() => setApplied(filters)}><Search size={14}/></button></div>
           </div>
-          <div className="mobile-filter-actions"><button type="button" className="mobile-time-shortcut" aria-expanded={activeDropdown === 'category'} onClick={() => { setFilters(applied); setActiveDropdown(current => current === 'category' ? null : 'category'); }}>{applied.categoryPreset === '近3个月' ? '近3月' : applied.categoryPreset}</button><button type="button" className="mobile-filter-button" aria-label="筛选时间" onClick={() => { setFilters(applied); setActiveDropdown(current => current === 'category' ? null : 'category'); }}><svg aria-hidden="true" viewBox="0 0 20 18"><path d="M1.5 2.5h11.2L8.6 7.4v6.1l-3.1-1.7V7.4L1.5 2.5Z"/><path className="mobile-filter-indicator" d="M14 9.2h4.3M14 12.2h4.3"/></svg></button></div>
+          <div className="mobile-filter-actions"><button type="button" className="mobile-time-shortcut" aria-expanded={activeDropdown === 'category'} onClick={() => { setFilters(applied); setActiveDropdown(current => current === 'category' ? null : 'category'); }}>{applied.categoryPreset}</button><button type="button" className="mobile-filter-button" aria-label="筛选时间" onClick={() => { setFilters(applied); setActiveDropdown(current => current === 'category' ? null : 'category'); }}><svg aria-hidden="true" viewBox="0 0 20 18"><path d="M1.5 2.5h11.2L8.6 7.4v6.1l-3.1-1.7V7.4L1.5 2.5Z"/><path className="mobile-filter-indicator" d="M14 9.2h4.3M14 12.2h4.3"/></svg></button></div>
         </div>
-        {activeDropdown && <div className="mobile-filter-dropdown">
-          <div className="mobile-dropdown-presets">{datePresets.map(preset => <button type="button" key={preset} className={filters.categoryPreset === preset ? 'selected' : ''} onClick={() => setDatePreset(preset)}>{preset}</button>)}</div>
-          <div className="mobile-dialog-date-range"><input aria-label="类别维护开始日期" type="date" value={filters.categoryFrom} disabled={filters.categoryPreset === '不限'} onChange={event => { update('categoryFrom', event.target.value); update('categoryPreset', '自定义'); }} /><b>至</b><input aria-label="类别维护结束日期" type="date" value={filters.categoryTo} disabled={filters.categoryPreset === '不限'} onChange={event => { update('categoryTo', event.target.value); update('categoryPreset', '自定义'); }} /></div>
-          <div className="mobile-dropdown-actions"><button type="button" onClick={() => setDatePreset('近3个月')}>重置</button><button type="button" className="confirm" onClick={applyFilters}>确认</button></div>
+        {activeDropdown && <div className="mobile-filter-scrim" onClick={() => setActiveDropdown(null)}>
+          <section className="mobile-time-sheet" role="dialog" aria-modal="true" aria-label="时间筛选" onClick={event => event.stopPropagation()}>
+            <h2>快速搜索</h2>
+            <div className="mobile-time-presets">{datePresets.map(preset => <button type="button" key={preset} className={filters.categoryPreset === preset ? 'selected' : ''} onClick={() => setDatePreset(preset)}>{preset}</button>)}</div>
+            <h3>日期选择</h3>
+            <div className="mobile-sheet-date-row"><CalendarDays size={24} aria-hidden="true" /><strong>统计时间</strong><input aria-label="类别引入开始日期" type="date" value={filters.categoryFrom} disabled={filters.categoryPreset === '不限'} onChange={event => { update('categoryFrom', event.target.value); update('categoryPreset', '自定义'); }} /><b>至</b><input aria-label="类别引入结束日期" type="date" value={filters.categoryTo} disabled={filters.categoryPreset === '不限'} onChange={event => { update('categoryTo', event.target.value); update('categoryPreset', '自定义'); }} /><button type="button" aria-label="重置日期" onClick={() => setDatePreset('近90天')}><RotateCcw size={20} /></button></div>
+            <div className="mobile-sheet-actions"><button type="button" onClick={() => setDatePreset('近90天')}>重置</button><button type="button" className="confirm" onClick={applyFilters}>确定</button></div>
+          </section>
         </div>}
       </section>
       <section className="mobile-supplier-list" aria-label="供应商物料类别采购汇总">{visibleSuppliers.map(({ supplier, categories }) => <SupplierCard key={supplier.code} supplier={supplier} categories={categories} />)}{visibleSuppliers.length === 0 && <div className="mobile-empty">没有符合条件的记录</div>}</section>

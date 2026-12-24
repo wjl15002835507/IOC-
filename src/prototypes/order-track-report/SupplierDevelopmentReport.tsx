@@ -86,12 +86,12 @@ export default function SupplierDevelopmentReport({ onBack }: { onBack?: () => v
 
     <section className="supplier-filter-panel" aria-label="筛选条件">
       <div className="supplier-filter-grid">
-        <label className="supplier-maintained-filter"><span>类别维护时间</span><div className="supplier-date-range"><input type="date" value={filters.maintainedFrom} onChange={event => update('maintainedFrom', event.target.value)} /><b>至</b><input type="date" value={filters.maintainedTo} onChange={event => update('maintainedTo', event.target.value)} /></div></label>
+        <label className="supplier-maintained-filter"><span>类别引入时间</span><div className="supplier-date-range"><input type="date" value={filters.maintainedFrom} onChange={event => update('maintainedFrom', event.target.value)} /><b>至</b><input type="date" value={filters.maintainedTo} onChange={event => update('maintainedTo', event.target.value)} /></div></label>
         <label className="supplier-keyword"><span>供应商</span><input value={filters.supplier} placeholder="名称或编码" onChange={event => update('supplier', event.target.value)} /></label>
         <label><span>物料类别</span><input value={filters.category} placeholder="名称或编码" onChange={event => update('category', event.target.value)} /></label>
         <div className="supplier-actions"><button type="button" className="supplier-query" onClick={() => setApplied(filters)}><Search size={15} />查询</button><button type="button" className="supplier-reset" onClick={() => { setFilters(initialFilters); setApplied(initialFilters); }}><RotateCcw size={14} />重置</button></div>
       </div>
-      <div className="supplier-filter-hint"><span>类别维护时间默认近三个月</span><span>采购汇总从供应商新增该类别的维护日期起累计</span></div>
+      <div className="supplier-filter-hint"><span>类别引入时间默认近三个月</span><span>采购汇总从供应商新增该类别的维护日期起累计</span></div>
     </section>
 
     <section className="supplier-table-section">
