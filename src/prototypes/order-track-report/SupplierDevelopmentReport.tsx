@@ -84,36 +84,62 @@ function getRows(filters: ReportFilters): ReportRow[] {
 }
 
 export default function SupplierDevelopmentReport({ onBack }: { onBack?: () => void }) {
+  const [view, setView] = useState<'summary' | 'detail'>('summary');
   const [filters, setFilters] = useState<ReportFilters>(initialFilters);
   const [applied, setApplied] = useState<ReportFilters>(initialFilters);
-  const rows = useMemo(() => getRows(applied), [applied]);
+  const rows = useMemo(() => getRows(view === 'summary' ? { ...applied, material: '' } : applied), [applied, view]);
+  const summaryRows = useMemo(() => {
+    const grouped = new Map<string, ReportRow[]>();
+    rows.forEach(row => grouped.set(row.supplier.code, [...(grouped.get(row.supplier.code) ?? []), row]));
+    return Array.from(grouped.values()).map(supplierRows => {
+      const firstRow = supplierRows[0];
+      const firstPurchaseDate = supplierRows.reduce((first, row) => row.firstPurchaseDate < first ? row.firstPurchaseDate : first, firstRow.firstPurchaseDate);
+      const purchaseOrders = new Set(supplierRows.flatMap(row => Array.from(row.purchaseOrders)));
+      const units = new Set(supplierRows.map(row => row.unit));
+      return {
+        ...firstRow,
+        unit: units.size === 1 ? firstRow.unit : '多单位',
+        firstPurchaseDate,
+        purchaseOrders,
+        quantity: supplierRows.reduce((sum, row) => sum + row.quantity, 0),
+      };
+    });
+  }, [rows]);
+  const displayedRows = view === 'summary' ? summaryRows : rows;
   const supplierRowCounts = useMemo(() => rows.reduce((counts, row) => counts.set(row.supplier.code, (counts.get(row.supplier.code) || 0) + 1), new Map<string, number>()), [rows]);
   const update = (key: keyof ReportFilters, value: string) => setFilters(current => ({ ...current, [key]: value }));
+  const runQuery = () => {
+    const nextFilters = view === 'summary' ? { ...filters, material: '' } : filters;
+    setFilters(nextFilters);
+    setApplied(nextFilters);
+  };
 
   return <div className="supplier-report">
     {onBack && <button className="supplier-back" type="button" onClick={onBack}>返回报表</button>}
+
+    <nav className="supplier-view-tabs" role="tablist" aria-label="供应商列表视图"><button type="button" role="tab" aria-selected={view === 'summary'} className={view === 'summary' ? 'active' : ''} onClick={() => setView('summary')}>汇总</button><button type="button" role="tab" aria-selected={view === 'detail'} className={view === 'detail' ? 'active' : ''} onClick={() => setView('detail')}>明细</button></nav>
 
     <section className="supplier-filter-panel" aria-label="筛选条件">
       <div className="supplier-filter-grid">
         <label className="supplier-maintained-filter"><span>引入时间</span><div className="supplier-date-range"><input type="date" value={filters.introducedFrom} onChange={event => update('introducedFrom', event.target.value)} /><b>至</b><input type="date" value={filters.introducedTo} onChange={event => update('introducedTo', event.target.value)} /></div></label>
         <label className="supplier-keyword"><span>供应商</span><input value={filters.supplier} placeholder="名称或编码" onChange={event => update('supplier', event.target.value)} /></label>
-        <label><span>物料</span><input value={filters.material} placeholder="描述或编码" onChange={event => update('material', event.target.value)} /></label>
-        <div className="supplier-actions"><button type="button" className="supplier-query" onClick={() => setApplied(filters)}><Search size={15} />查询</button><button type="button" className="supplier-reset" onClick={() => { setFilters(initialFilters); setApplied(initialFilters); }}><RotateCcw size={14} />重置</button></div>
+        {view === 'detail' && <label><span>物料</span><input value={filters.material} placeholder="描述或编码" onChange={event => update('material', event.target.value)} /></label>}
+        <div className="supplier-actions"><button type="button" className="supplier-query" onClick={runQuery}><Search size={15} />查询</button><button type="button" className="supplier-reset" onClick={() => { setFilters(initialFilters); setApplied(initialFilters); }}><RotateCcw size={14} />重置</button></div>
       </div>
       <div className="supplier-filter-hint"><span>引入时间默认近三个月</span><span>采购汇总从供应商引入日期起累计</span></div>
     </section>
 
     <section className="supplier-table-section">
       <div className="supplier-table-heading"><div /><div className="supplier-updated">数据更新时间 <b>2026-11-24 09:20</b></div></div>
-      <div className="supplier-table-wrap"><table><colgroup><col className="supplier-name-column" /><col className="supplier-introduced-column" /><col className="supplier-material-code-column" /><col className="supplier-material-column" /><col className="supplier-unit-column" /><col className="supplier-date-column" /><col className="supplier-number-column" /><col className="supplier-number-column" /></colgroup><thead><tr>
-        <th>供应商名称</th><th>引入时间</th><th>物料编码</th><th>物料描述</th><th>单位</th><th>第一次采购时间</th><th>采购次数</th><th>采购总数量</th>
-      </tr></thead><tbody>{rows.map((row, index) => {
-        const firstSupplierRow = index === 0 || rows[index - 1].supplier.code !== row.supplier.code;
-        return <tr key={`${row.supplier.code}-${row.materialCode}`}>
-          {firstSupplierRow && <><td rowSpan={supplierRowCounts.get(row.supplier.code)}>{row.supplier.name}</td><td rowSpan={supplierRowCounts.get(row.supplier.code)}>{row.supplier.introducedAt}</td></>}
-          <td>{row.materialCode}</td><td title={row.material}><strong>{row.material}</strong></td><td>{row.unit}</td><td>{row.firstPurchaseDate}</td><td><b className="supplier-order-count">{row.purchaseOrders.size}</b></td><td><b className="supplier-quantity">{row.quantity.toLocaleString()}</b></td>
+      <div className="supplier-table-wrap"><table><colgroup><col className="supplier-name-column" /><col className="supplier-introduced-column" />{view === 'detail' && <><col className="supplier-material-code-column" /><col className="supplier-material-column" /></>}{view === 'detail' && <col className="supplier-unit-column" /> }<col className="supplier-date-column" /><col className="supplier-number-column" /><col className="supplier-number-column" /></colgroup><thead><tr>
+        <th>供应商名称</th><th>引入时间</th>{view === 'detail' && <><th>物料编码</th><th>物料描述</th></>}{view === 'detail' && <th>单位</th>}<th>首次采购时间</th><th>采购次数</th><th>采购总数量</th>
+      </tr></thead><tbody>{displayedRows.map((row, index) => {
+        const firstSupplierRow = view === 'summary' || index === 0 || displayedRows[index - 1].supplier.code !== row.supplier.code;
+        return <tr key={`${view}-${row.supplier.code}-${row.materialCode}`}>
+          {firstSupplierRow && <><td rowSpan={view === 'summary' ? 1 : supplierRowCounts.get(row.supplier.code)}>{row.supplier.name}</td><td rowSpan={view === 'summary' ? 1 : supplierRowCounts.get(row.supplier.code)}>{row.supplier.introducedAt}</td></>}
+          {view === 'detail' && <><td>{row.materialCode}</td><td title={row.material}><strong>{row.material}</strong></td></>}{view === 'detail' && <td>{row.unit}</td>}<td>{row.firstPurchaseDate}</td><td><b className="supplier-order-count">{row.purchaseOrders.size}</b></td><td><b className="supplier-quantity">{row.quantity.toLocaleString()}</b></td>
         </tr>;
-      })}</tbody></table>{rows.length === 0 && <div className="supplier-empty">没有符合条件的记录</div>}</div>
+      })}</tbody></table>{displayedRows.length === 0 && <div className="supplier-empty">没有符合条件的记录</div>}</div>
       <div className="supplier-data-note">当前为交互示例数据。统计供应商引入日期之后的物料采购情况，采购次数按采购订单号去重。</div>
     </section>
   </div>;

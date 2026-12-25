@@ -1,10 +1,11 @@
-.supplier-report { display: flex; height: calc(100% - 34px); min-height: 0; flex-direction: column; gap: 6px; overflow: hidden; padding: 6px 4px 0; color: #4d5b61; background: #e8f3f0; font-family: Arial, 'Microsoft YaHei', sans-serif; font-size: 12px; }
+.supplier-report { display: flex; height: calc(100% - 34px); min-height: 0; flex-direction: column; gap: 0; overflow: hidden; padding: 6px 4px 0; color: #4d5b61; background: #e8f3f0; font-family: Arial, 'Microsoft YaHei', sans-serif; font-size: 12px; }
 .supplier-back { margin: 0 0 12px; padding: 0; border: 0; color: #078f72; background: transparent; font-size: 13px; cursor: pointer; }
 .supplier-table-heading .supplier-source { padding: 2px 6px; border-radius: 2px; color: #3b8b7a; background: #e7f7f2; font-size: 11px; }
-.supplier-filter-panel { flex: 0 0 auto; padding: 9px 10px; border: 1px solid #d7e5e1; border-radius: 4px; background: #fff; }
+.supplier-filter-panel { flex: 0 0 auto; margin-bottom: 0; padding: 9px 10px 6px; border: 1px solid #d7e5e1; border-bottom: 0; border-radius: 4px 4px 0 0; background: #fff; }
 .supplier-filter-grid { display: grid; grid-template-columns: minmax(440px,1.2fr) minmax(200px,1fr) minmax(180px,.8fr) auto; align-items: center; gap: 8px 12px; }
 .supplier-filter-grid label { display: grid; min-width: 0; grid-template-columns: 64px minmax(0,1fr); align-items: center; white-space: nowrap; }
-.supplier-filter-grid .supplier-maintained-filter { grid-template-columns: 112px minmax(0,1fr); }
+.supplier-filter-grid .supplier-maintained-filter { grid-template-columns: 64px minmax(0,1fr); }
+.supplier-filter-grid .supplier-maintained-filter > span { padding-right: 0; text-align: left; }
 .supplier-filter-grid label > span { padding-right: 8px; text-align: right; }
 .supplier-filter-grid input { width: 100%; min-width: 0; height: 28px; padding: 0 10px; border: 1px solid #d7dfe3; border-radius: 2px; outline: 0; color: #59666c; background: #fff; font-size: 12px; }
 .supplier-filter-grid input[type='date'] { min-width: 0; padding-right: 6px; }
@@ -16,10 +17,14 @@
 .supplier-actions button { display: inline-flex; height: 28px; align-items: center; justify-content: center; gap: 5px; padding: 0 13px; border: 1px solid transparent; border-radius: 3px; color: #fff; font-size: 12px; cursor: pointer; }
 .supplier-actions .supplier-query { border-color: #08a982; background: #08a982; }
 .supplier-actions .supplier-reset { border-color: #f2673a; background: #f2673a; }
-.supplier-filter-hint { display: flex; flex-wrap: wrap; gap: 5px 18px; margin: 7px 0 0 112px; color: #8b989c; font-size: 11px; }
-.supplier-table-section { display: flex; min-height: 0; flex: 1; flex-direction: column; overflow: hidden; border: 1px solid #dbe6e5; border-radius: 4px 4px 0 0; background: #fff; }
-.supplier-table-heading { display: flex; min-height: 38px; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 12px; padding: 0 12px; border-bottom: 1px solid #dfe9e8; }
+.supplier-filter-hint { display: flex; flex-wrap: wrap; gap: 5px 18px; margin: 7px 0 0 64px; color: #8b989c; font-size: 11px; }
+.supplier-table-section { display: flex; min-height: 0; flex: 1; flex-direction: column; overflow: hidden; border: 1px solid #dbe6e5; border-top: 0; border-radius: 0; background: #fff; }
+.supplier-table-heading { display: flex; min-height: 22px; flex: 0 0 22px; align-items: center; justify-content: space-between; gap: 12px; padding: 0 12px; border-bottom: 1px solid #dfe9e8; }
 .supplier-table-heading > div:first-child { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.supplier-view-tabs { display: flex; width: 100%; height: 38px; flex: 0 0 38px; margin-bottom: 6px; align-items: stretch; border-bottom: 1px solid #dfe9e8; background: #fff; }
+.supplier-view-tabs button { position: relative; width: 66px; padding: 0; border: 0; color: #52677f; background: transparent; font: inherit; cursor: pointer; }
+.supplier-view-tabs button.active { color: #078f72; }
+.supplier-view-tabs button.active::after { position: absolute; right: 0; bottom: -1px; left: 0; height: 2px; background: #08a982; content: ''; }
 .supplier-table-heading h2 { margin: 0; color: #53666b; font-size: 12px; font-weight: 600; }
 .supplier-table-heading span,.supplier-updated { color: #8b989c; font-size: 12px; }
 .supplier-updated { white-space: nowrap; }
